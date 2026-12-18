@@ -1012,6 +1012,37 @@ CREATE TABLE public.api_keys (
 );
 
 --
+-- Name: calendar_events; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.calendar_events (
+    organization_id uuid NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    connection_id uuid NOT NULL,
+    google_event_id text NOT NULL,
+    ical_uid text,
+    title text,
+    start_at timestamp with time zone NOT NULL,
+    end_at timestamp with time zone NOT NULL,
+    all_day boolean DEFAULT false NOT NULL,
+    status text DEFAULT 'confirmed'::text NOT NULL,
+    organizer_email text,
+    attendees jsonb DEFAULT '[]'::jsonb NOT NULL,
+    external_emails text[] DEFAULT '{}'::text[] NOT NULL,
+    meeting_url text,
+    html_link text,
+    google_updated_at timestamp with time zone,
+    person_id uuid,
+    crm_meeting_id uuid,
+    review_state text DEFAULT 'none'::text NOT NULL,
+    historical boolean DEFAULT false NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT calendar_events_review_state_chk CHECK ((review_state = ANY (ARRAY['none'::text, 'pending'::text, 'ignored'::text, 'added'::text]))),
+    CONSTRAINT calendar_events_status_chk CHECK ((status = ANY (ARRAY['confirmed'::text, 'tentative'::text, 'cancelled'::text])))
+);
+
+--
 -- Name: call_campaign_contacts; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1133,6 +1164,50 @@ CREATE TABLE public.call_messages (
 );
 
 --
+-- Name: call_recordings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.call_recordings (
+    organization_id uuid NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    connection_id uuid,
+    provider text DEFAULT 'fathom'::text NOT NULL,
+    provider_recording_id text NOT NULL,
+    title text,
+    scheduled_start_at timestamp with time zone,
+    scheduled_end_at timestamp with time zone,
+    recording_start_at timestamp with time zone,
+    recording_end_at timestamp with time zone,
+    url text,
+    share_url text,
+    meeting_url text,
+    recorded_by_email text,
+    invitees jsonb DEFAULT '[]'::jsonb NOT NULL,
+    external_emails text[] DEFAULT '{}'::text[] NOT NULL,
+    summary_markdown text,
+    action_items jsonb DEFAULT '[]'::jsonb NOT NULL,
+    person_id uuid,
+    crm_record_id uuid,
+    crm_meeting_id uuid,
+    calendar_event_id uuid,
+    historical boolean DEFAULT false NOT NULL,
+    processed_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    ai_notes jsonb,
+    ai_notes_status text,
+    ai_notes_error text,
+    ai_notes_at timestamp with time zone,
+    ai_notes_model text,
+    ai_notes_record_id uuid,
+    transcript_fetched boolean DEFAULT false NOT NULL,
+    transcript_text text,
+    CONSTRAINT call_recordings_ai_notes_object_chk CHECK (((ai_notes IS NULL) OR (jsonb_typeof(ai_notes) = 'object'::text))),
+    CONSTRAINT call_recordings_ai_notes_status_chk CHECK (((ai_notes_status IS NULL) OR (ai_notes_status = ANY (ARRAY['pending'::text, 'ready'::text, 'failed'::text, 'skipped'::text])))),
+    CONSTRAINT call_recordings_provider_chk CHECK ((provider = 'fathom'::text))
+);
+
+--
 -- Name: call_sessions; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1240,7 +1315,10 @@ CREATE TABLE public.calling_stations (
     calling_hours jsonb,
     next_call_at timestamp with time zone,
     automation_started_at timestamp with time zone,
+    purpose text DEFAULT 'outreach'::text NOT NULL,
+    group_admins jsonb DEFAULT '[]'::jsonb NOT NULL,
     CONSTRAINT calling_stations_launcher_chk CHECK ((launcher = ANY (ARRAY['cloak'::text, 'local'::text, 'gologin_sdk'::text, 'gologin_cloud'::text]))),
+    CONSTRAINT calling_stations_purpose_chk CHECK ((purpose = ANY (ARRAY['outreach'::text, 'customer'::text]))),
     CONSTRAINT calling_stations_seed_chk CHECK (((fingerprint_seed >= 10000) AND (fingerprint_seed <= 99999))),
     CONSTRAINT calling_stations_status_chk CHECK ((status = ANY (ARRAY['onboarding'::text, 'active'::text, 'paused'::text, 'logged_out'::text, 'banned'::text])))
 );
@@ -1672,9 +1750,13 @@ CREATE TABLE public.crm_meetings (
     outcome_by text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    calendar_event_id uuid,
+    recording_id uuid,
+    outcome_source text,
     CONSTRAINT crm_meetings_outcome_at_chk CHECK (((outcome IS NULL) = (outcome_at IS NULL))),
     CONSTRAINT crm_meetings_outcome_chk CHECK (((outcome IS NULL) OR (outcome = ANY (ARRAY['showed'::text, 'no_show'::text])))),
-    CONSTRAINT crm_meetings_provider_chk CHECK ((provider = 'calcom'::text)),
+    CONSTRAINT crm_meetings_outcome_source_chk CHECK (((outcome_source IS NULL) OR (outcome_source = ANY (ARRAY['person'::text, 'fathom'::text])))),
+    CONSTRAINT crm_meetings_provider_chk CHECK ((provider = ANY (ARRAY['calcom'::text, 'google_calendar'::text]))),
     CONSTRAINT crm_meetings_status_chk CHECK ((status = ANY (ARRAY['booked'::text, 'cancelled'::text]))),
     CONSTRAINT crm_meetings_time_chk CHECK ((end_at >= start_at))
 );
@@ -2178,6 +2260,47 @@ CREATE TABLE public.crm_webhook_events (
 );
 
 --
+-- Name: crm_whatsapp_group_members; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.crm_whatsapp_group_members (
+    organization_id uuid NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    group_id uuid NOT NULL,
+    phone text NOT NULL,
+    name text,
+    person_id uuid,
+    side text NOT NULL,
+    admin boolean DEFAULT false NOT NULL,
+    status text DEFAULT 'pending'::text NOT NULL,
+    code integer,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT crm_whatsapp_group_members_side_chk CHECK ((side = ANY (ARRAY['ours'::text, 'theirs'::text]))),
+    CONSTRAINT crm_whatsapp_group_members_status_chk CHECK ((status = ANY (ARRAY['pending'::text, 'added'::text, 'invite_needed'::text, 'not_on_whatsapp'::text, 'failed'::text, 'left'::text, 'removed'::text])))
+);
+
+--
+-- Name: crm_whatsapp_groups; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.crm_whatsapp_groups (
+    organization_id uuid NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    crm_record_id uuid NOT NULL,
+    station_id uuid,
+    name text NOT NULL,
+    provider_chat_id text,
+    invite_code text,
+    status text DEFAULT 'queued'::text NOT NULL,
+    error text,
+    created_by_user_id text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT crm_whatsapp_groups_status_chk CHECK ((status = ANY (ARRAY['queued'::text, 'creating'::text, 'active'::text, 'failed'::text, 'uncertain'::text, 'skipped'::text])))
+);
+
+--
 -- Name: domains; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2527,6 +2650,20 @@ CREATE TABLE public.grid_workbooks (
 );
 
 --
+-- Name: icp_profiles; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.icp_profiles (
+    organization_id uuid NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    config jsonb NOT NULL,
+    updated_by_user_id uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT icp_profiles_config_chk CHECK ((jsonb_typeof(config) = 'object'::text))
+);
+
+--
 -- Name: import_runs; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2571,6 +2708,50 @@ CREATE TABLE public.jwks (
     expires_at timestamp with time zone,
     alg text,
     crv text
+);
+
+--
+-- Name: lead_scores; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.lead_scores (
+    organization_id uuid NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    person_id uuid NOT NULL,
+    company_id uuid,
+    fit smallint NOT NULL,
+    intent smallint NOT NULL,
+    score smallint NOT NULL,
+    tier text NOT NULL,
+    excluded boolean DEFAULT false NOT NULL,
+    reasons jsonb DEFAULT '[]'::jsonb NOT NULL,
+    model_version text NOT NULL,
+    computed_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT lead_scores_range_chk CHECK ((((fit >= 0) AND (fit <= 100)) AND ((intent >= 0) AND (intent <= 100)) AND ((score >= 0) AND (score <= 100)))),
+    CONSTRAINT lead_scores_reasons_chk CHECK ((jsonb_typeof(reasons) = 'array'::text)),
+    CONSTRAINT lead_scores_tier_chk CHECK ((tier = ANY (ARRAY['A'::text, 'B'::text, 'C'::text, 'D'::text, 'X'::text])))
+);
+
+--
+-- Name: member_connections; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.member_connections (
+    organization_id uuid NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    provider text NOT NULL,
+    account_email text,
+    credentials text NOT NULL,
+    status text DEFAULT 'active'::text NOT NULL,
+    last_error text,
+    connected_at timestamp with time zone DEFAULT now() NOT NULL,
+    last_synced_at timestamp with time zone,
+    sync_state jsonb DEFAULT '{}'::jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT member_connections_provider_chk CHECK ((provider = ANY (ARRAY['google_calendar'::text, 'fathom'::text]))),
+    CONSTRAINT member_connections_status_chk CHECK ((status = ANY (ARRAY['active'::text, 'error'::text, 'revoked'::text])))
 );
 
 --
@@ -2928,6 +3109,28 @@ CREATE TABLE public.sessions (
 );
 
 --
+-- Name: station_group_jobs; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.station_group_jobs (
+    organization_id uuid NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    station_id uuid NOT NULL,
+    group_id uuid NOT NULL,
+    kind text NOT NULL,
+    payload jsonb NOT NULL,
+    status text DEFAULT 'queued'::text NOT NULL,
+    attempts integer DEFAULT 0 NOT NULL,
+    claimed_by text,
+    claimed_at timestamp with time zone,
+    done_at timestamp with time zone,
+    error text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT station_group_jobs_kind_chk CHECK ((kind = ANY (ARRAY['create'::text, 'add'::text]))),
+    CONSTRAINT station_group_jobs_status_chk CHECK ((status = ANY (ARRAY['queued'::text, 'claimed'::text, 'done'::text, 'failed'::text])))
+);
+
+--
 -- Name: station_message_jobs; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3269,6 +3472,13 @@ ALTER TABLE ONLY public.api_keys
     ADD CONSTRAINT api_keys_pkey PRIMARY KEY (id);
 
 --
+-- Name: calendar_events calendar_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.calendar_events
+    ADD CONSTRAINT calendar_events_pkey PRIMARY KEY (id);
+
+--
 -- Name: call_campaign_contacts call_campaign_contacts_campaign_person_uq; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3316,6 +3526,13 @@ ALTER TABLE ONLY public.call_campaigns
 
 ALTER TABLE ONLY public.call_messages
     ADD CONSTRAINT call_messages_pkey PRIMARY KEY (id);
+
+--
+-- Name: call_recordings call_recordings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.call_recordings
+    ADD CONSTRAINT call_recordings_pkey PRIMARY KEY (id);
 
 --
 -- Name: call_sessions call_sessions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -3808,6 +4025,27 @@ ALTER TABLE ONLY public.crm_webhook_events
     ADD CONSTRAINT crm_webhook_events_pkey PRIMARY KEY (id);
 
 --
+-- Name: crm_whatsapp_group_members crm_whatsapp_group_members_group_phone_uq; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.crm_whatsapp_group_members
+    ADD CONSTRAINT crm_whatsapp_group_members_group_phone_uq UNIQUE (group_id, phone);
+
+--
+-- Name: crm_whatsapp_group_members crm_whatsapp_group_members_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.crm_whatsapp_group_members
+    ADD CONSTRAINT crm_whatsapp_group_members_pkey PRIMARY KEY (id);
+
+--
+-- Name: crm_whatsapp_groups crm_whatsapp_groups_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.crm_whatsapp_groups
+    ADD CONSTRAINT crm_whatsapp_groups_pkey PRIMARY KEY (id);
+
+--
 -- Name: domains domains_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3906,6 +4144,13 @@ ALTER TABLE ONLY public.grid_workbooks
     ADD CONSTRAINT grid_workbooks_pkey PRIMARY KEY (id);
 
 --
+-- Name: icp_profiles icp_profiles_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.icp_profiles
+    ADD CONSTRAINT icp_profiles_pkey PRIMARY KEY (id);
+
+--
 -- Name: import_runs import_runs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3925,6 +4170,20 @@ ALTER TABLE ONLY public.invitations
 
 ALTER TABLE ONLY public.jwks
     ADD CONSTRAINT jwks_pkey PRIMARY KEY (id);
+
+--
+-- Name: lead_scores lead_scores_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.lead_scores
+    ADD CONSTRAINT lead_scores_pkey PRIMARY KEY (id);
+
+--
+-- Name: member_connections member_connections_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.member_connections
+    ADD CONSTRAINT member_connections_pkey PRIMARY KEY (id);
 
 --
 -- Name: members members_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -4114,6 +4373,13 @@ ALTER TABLE ONLY public.sessions
 
 ALTER TABLE ONLY public.sessions
     ADD CONSTRAINT sessions_token_key UNIQUE (token);
+
+--
+-- Name: station_group_jobs station_group_jobs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.station_group_jobs
+    ADD CONSTRAINT station_group_jobs_pkey PRIMARY KEY (id);
 
 --
 -- Name: station_message_jobs station_message_jobs_message_uq; Type: CONSTRAINT; Schema: public; Owner: -
@@ -4424,6 +4690,36 @@ CREATE UNIQUE INDEX api_keys_key_hash_uq ON public.api_keys USING btree (key_has
 CREATE INDEX api_keys_organization_idx ON public.api_keys USING btree (organization_id);
 
 --
+-- Name: calendar_events_connection_event_uq; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX calendar_events_connection_event_uq ON public.calendar_events USING btree (connection_id, google_event_id);
+
+--
+-- Name: calendar_events_org_identity_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX calendar_events_org_identity_idx ON public.calendar_events USING btree (organization_id, COALESCE(ical_uid, google_event_id), start_at);
+
+--
+-- Name: calendar_events_org_meeting_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX calendar_events_org_meeting_idx ON public.calendar_events USING btree (organization_id, crm_meeting_id) WHERE (crm_meeting_id IS NOT NULL);
+
+--
+-- Name: calendar_events_org_pending_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX calendar_events_org_pending_idx ON public.calendar_events USING btree (organization_id, start_at DESC) WHERE (review_state = 'pending'::text);
+
+--
+-- Name: calendar_events_org_start_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX calendar_events_org_start_idx ON public.calendar_events USING btree (organization_id, start_at);
+
+--
 -- Name: call_campaign_contacts_ai_booking_code_uq; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4482,6 +4778,30 @@ CREATE INDEX call_messages_campaign_contact_idx ON public.call_messages USING bt
 --
 
 CREATE INDEX call_messages_organization_idx ON public.call_messages USING btree (organization_id);
+
+--
+-- Name: call_recordings_org_event_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX call_recordings_org_event_idx ON public.call_recordings USING btree (organization_id, calendar_event_id) WHERE (calendar_event_id IS NOT NULL);
+
+--
+-- Name: call_recordings_org_meeting_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX call_recordings_org_meeting_idx ON public.call_recordings USING btree (organization_id, crm_meeting_id) WHERE (crm_meeting_id IS NOT NULL);
+
+--
+-- Name: call_recordings_org_notes_status_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX call_recordings_org_notes_status_idx ON public.call_recordings USING btree (organization_id, ai_notes_status);
+
+--
+-- Name: call_recordings_org_provider_recording_uq; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX call_recordings_org_provider_recording_uq ON public.call_recordings USING btree (organization_id, provider, provider_recording_id);
 
 --
 -- Name: call_sessions_campaign_contact_idx; Type: INDEX; Schema: public; Owner: -
@@ -4680,6 +5000,12 @@ CREATE UNIQUE INDEX crm_leads_org_email_uq ON public.crm_leads USING btree (orga
 --
 
 CREATE INDEX crm_leads_organization_idx ON public.crm_leads USING btree (organization_id);
+
+--
+-- Name: crm_meetings_calendar_event_uq; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX crm_meetings_calendar_event_uq ON public.crm_meetings USING btree (calendar_event_id) WHERE (calendar_event_id IS NOT NULL);
 
 --
 -- Name: crm_meetings_open_end_idx; Type: INDEX; Schema: public; Owner: -
@@ -4946,6 +5272,36 @@ CREATE INDEX crm_tasks_organization_idx ON public.crm_tasks USING btree (organiz
 CREATE INDEX crm_webhook_events_organization_idx ON public.crm_webhook_events USING btree (organization_id);
 
 --
+-- Name: crm_whatsapp_group_members_organization_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX crm_whatsapp_group_members_organization_idx ON public.crm_whatsapp_group_members USING btree (organization_id);
+
+--
+-- Name: crm_whatsapp_groups_organization_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX crm_whatsapp_groups_organization_idx ON public.crm_whatsapp_groups USING btree (organization_id);
+
+--
+-- Name: crm_whatsapp_groups_provider_chat_uq; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX crm_whatsapp_groups_provider_chat_uq ON public.crm_whatsapp_groups USING btree (provider_chat_id) WHERE (provider_chat_id IS NOT NULL);
+
+--
+-- Name: crm_whatsapp_groups_record_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX crm_whatsapp_groups_record_idx ON public.crm_whatsapp_groups USING btree (crm_record_id);
+
+--
+-- Name: crm_whatsapp_groups_record_live_uq; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX crm_whatsapp_groups_record_live_uq ON public.crm_whatsapp_groups USING btree (crm_record_id) WHERE (status <> 'failed'::text);
+
+--
 -- Name: entity_columns_entity_pos_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -5052,6 +5408,12 @@ CREATE INDEX grid_workbooks_folder_idx ON public.grid_workbooks USING btree (fol
 --
 
 CREATE INDEX grid_workbooks_organization_idx ON public.grid_workbooks USING btree (organization_id);
+
+--
+-- Name: icp_profiles_org_uq; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX icp_profiles_org_uq ON public.icp_profiles USING btree (organization_id);
 
 --
 -- Name: idx_clean_country_c1; Type: INDEX; Schema: public; Owner: -
@@ -5290,6 +5652,36 @@ CREATE INDEX invitations_organization_id_idx ON public.invitations USING btree (
 CREATE INDEX lead_person_idx ON public."Lead" USING btree ("personId");
 
 --
+-- Name: lead_scores_company_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX lead_scores_company_idx ON public.lead_scores USING btree (company_id);
+
+--
+-- Name: lead_scores_org_person_uq; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX lead_scores_org_person_uq ON public.lead_scores USING btree (organization_id, person_id);
+
+--
+-- Name: lead_scores_org_score_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX lead_scores_org_score_idx ON public.lead_scores USING btree (organization_id, score);
+
+--
+-- Name: member_connections_org_user_provider_uq; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX member_connections_org_user_provider_uq ON public.member_connections USING btree (organization_id, user_id, provider);
+
+--
+-- Name: member_connections_provider_status_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX member_connections_provider_status_idx ON public.member_connections USING btree (provider, status);
+
+--
 -- Name: members_organization_id_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -5492,6 +5884,18 @@ CREATE INDEX people_phone_lookup_idx ON public.people USING btree (phone) WHERE 
 --
 
 CREATE INDEX sessions_user_id_idx ON public.sessions USING btree (user_id);
+
+--
+-- Name: station_group_jobs_organization_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX station_group_jobs_organization_idx ON public.station_group_jobs USING btree (organization_id);
+
+--
+-- Name: station_group_jobs_queue_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX station_group_jobs_queue_idx ON public.station_group_jobs USING btree (station_id, created_at) WHERE (status = ANY (ARRAY['queued'::text, 'claimed'::text]));
 
 --
 -- Name: station_message_jobs_organization_idx; Type: INDEX; Schema: public; Owner: -
@@ -5902,6 +6306,34 @@ ALTER TABLE ONLY public.api_keys
     ADD CONSTRAINT api_keys_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id);
 
 --
+-- Name: calendar_events calendar_events_connection_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.calendar_events
+    ADD CONSTRAINT calendar_events_connection_id_fkey FOREIGN KEY (connection_id) REFERENCES public.member_connections(id) ON DELETE CASCADE;
+
+--
+-- Name: calendar_events calendar_events_crm_meeting_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.calendar_events
+    ADD CONSTRAINT calendar_events_crm_meeting_fk FOREIGN KEY (crm_meeting_id) REFERENCES public.crm_meetings(id) ON DELETE SET NULL;
+
+--
+-- Name: calendar_events calendar_events_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.calendar_events
+    ADD CONSTRAINT calendar_events_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id);
+
+--
+-- Name: calendar_events calendar_events_person_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.calendar_events
+    ADD CONSTRAINT calendar_events_person_id_fkey FOREIGN KEY (person_id) REFERENCES public.people(id) ON DELETE SET NULL;
+
+--
 -- Name: call_campaign_contacts call_campaign_contacts_ai_station_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5977,6 +6409,48 @@ ALTER TABLE ONLY public.call_messages
 
 ALTER TABLE ONLY public.call_messages
     ADD CONSTRAINT call_messages_person_fk FOREIGN KEY (person_id) REFERENCES public.people(id) ON DELETE RESTRICT;
+
+--
+-- Name: call_recordings call_recordings_calendar_event_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.call_recordings
+    ADD CONSTRAINT call_recordings_calendar_event_id_fkey FOREIGN KEY (calendar_event_id) REFERENCES public.calendar_events(id) ON DELETE SET NULL;
+
+--
+-- Name: call_recordings call_recordings_connection_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.call_recordings
+    ADD CONSTRAINT call_recordings_connection_id_fkey FOREIGN KEY (connection_id) REFERENCES public.member_connections(id) ON DELETE SET NULL;
+
+--
+-- Name: call_recordings call_recordings_crm_meeting_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.call_recordings
+    ADD CONSTRAINT call_recordings_crm_meeting_id_fkey FOREIGN KEY (crm_meeting_id) REFERENCES public.crm_meetings(id) ON DELETE SET NULL;
+
+--
+-- Name: call_recordings call_recordings_crm_record_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.call_recordings
+    ADD CONSTRAINT call_recordings_crm_record_id_fkey FOREIGN KEY (crm_record_id) REFERENCES public.crm_records(id) ON DELETE SET NULL;
+
+--
+-- Name: call_recordings call_recordings_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.call_recordings
+    ADD CONSTRAINT call_recordings_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id);
+
+--
+-- Name: call_recordings call_recordings_person_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.call_recordings
+    ADD CONSTRAINT call_recordings_person_id_fkey FOREIGN KEY (person_id) REFERENCES public.people(id) ON DELETE SET NULL;
 
 --
 -- Name: call_sessions call_sessions_campaign_contact_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -6294,6 +6768,13 @@ ALTER TABLE ONLY public.crm_leads
     ADD CONSTRAINT crm_leads_organization_fk FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
 
 --
+-- Name: crm_meetings crm_meetings_calendar_event_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.crm_meetings
+    ADD CONSTRAINT crm_meetings_calendar_event_fk FOREIGN KEY (calendar_event_id) REFERENCES public.calendar_events(id) ON DELETE SET NULL;
+
+--
 -- Name: crm_meetings crm_meetings_crm_record_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6313,6 +6794,13 @@ ALTER TABLE ONLY public.crm_meetings
 
 ALTER TABLE ONLY public.crm_meetings
     ADD CONSTRAINT crm_meetings_person_id_fkey FOREIGN KEY (person_id) REFERENCES public.people(id) ON DELETE RESTRICT;
+
+--
+-- Name: crm_meetings crm_meetings_recording_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.crm_meetings
+    ADD CONSTRAINT crm_meetings_recording_fk FOREIGN KEY (recording_id) REFERENCES public.call_recordings(id) ON DELETE SET NULL;
 
 --
 -- Name: crm_messages crm_messages_lead_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -6693,6 +7181,48 @@ ALTER TABLE ONLY public.crm_webhook_events
     ADD CONSTRAINT crm_webhook_events_organization_fk FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
 
 --
+-- Name: crm_whatsapp_group_members crm_whatsapp_group_members_group_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.crm_whatsapp_group_members
+    ADD CONSTRAINT crm_whatsapp_group_members_group_id_fkey FOREIGN KEY (group_id) REFERENCES public.crm_whatsapp_groups(id) ON DELETE CASCADE;
+
+--
+-- Name: crm_whatsapp_group_members crm_whatsapp_group_members_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.crm_whatsapp_group_members
+    ADD CONSTRAINT crm_whatsapp_group_members_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id);
+
+--
+-- Name: crm_whatsapp_group_members crm_whatsapp_group_members_person_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.crm_whatsapp_group_members
+    ADD CONSTRAINT crm_whatsapp_group_members_person_id_fkey FOREIGN KEY (person_id) REFERENCES public.people(id) ON DELETE SET NULL;
+
+--
+-- Name: crm_whatsapp_groups crm_whatsapp_groups_crm_record_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.crm_whatsapp_groups
+    ADD CONSTRAINT crm_whatsapp_groups_crm_record_id_fkey FOREIGN KEY (crm_record_id) REFERENCES public.crm_records(id) ON DELETE CASCADE;
+
+--
+-- Name: crm_whatsapp_groups crm_whatsapp_groups_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.crm_whatsapp_groups
+    ADD CONSTRAINT crm_whatsapp_groups_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id);
+
+--
+-- Name: crm_whatsapp_groups crm_whatsapp_groups_station_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.crm_whatsapp_groups
+    ADD CONSTRAINT crm_whatsapp_groups_station_id_fkey FOREIGN KEY (station_id) REFERENCES public.calling_stations(id) ON DELETE SET NULL;
+
+--
 -- Name: entity_columns entity_columns_organization_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6798,6 +7328,13 @@ ALTER TABLE ONLY public.grid_workbooks
     ADD CONSTRAINT grid_workbooks_organization_fk FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
 
 --
+-- Name: icp_profiles icp_profiles_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.icp_profiles
+    ADD CONSTRAINT icp_profiles_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id);
+
+--
 -- Name: import_runs import_runs_grid_table_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6824,6 +7361,41 @@ ALTER TABLE ONLY public.invitations
 
 ALTER TABLE ONLY public.invitations
     ADD CONSTRAINT invitations_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE CASCADE;
+
+--
+-- Name: lead_scores lead_scores_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.lead_scores
+    ADD CONSTRAINT lead_scores_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id) ON DELETE SET NULL;
+
+--
+-- Name: lead_scores lead_scores_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.lead_scores
+    ADD CONSTRAINT lead_scores_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id);
+
+--
+-- Name: lead_scores lead_scores_person_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.lead_scores
+    ADD CONSTRAINT lead_scores_person_id_fkey FOREIGN KEY (person_id) REFERENCES public.people(id) ON DELETE CASCADE;
+
+--
+-- Name: member_connections member_connections_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.member_connections
+    ADD CONSTRAINT member_connections_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id);
+
+--
+-- Name: member_connections member_connections_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.member_connections
+    ADD CONSTRAINT member_connections_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
 
 --
 -- Name: members members_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -7020,6 +7592,27 @@ ALTER TABLE ONLY public.qualification_jobs
 
 ALTER TABLE ONLY public.sessions
     ADD CONSTRAINT sessions_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+--
+-- Name: station_group_jobs station_group_jobs_group_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.station_group_jobs
+    ADD CONSTRAINT station_group_jobs_group_id_fkey FOREIGN KEY (group_id) REFERENCES public.crm_whatsapp_groups(id) ON DELETE CASCADE;
+
+--
+-- Name: station_group_jobs station_group_jobs_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.station_group_jobs
+    ADD CONSTRAINT station_group_jobs_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id);
+
+--
+-- Name: station_group_jobs station_group_jobs_station_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.station_group_jobs
+    ADD CONSTRAINT station_group_jobs_station_fk FOREIGN KEY (station_id) REFERENCES public.calling_stations(id) ON DELETE CASCADE;
 
 --
 -- Name: station_message_jobs station_message_jobs_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -

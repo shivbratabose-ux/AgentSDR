@@ -122,6 +122,8 @@ const OWNED_TABLES = [
   "grid_rows",
   "grid_tables",
   "grid_workbooks",
+  "icp_profiles",
+  "lead_scores",
   "outreach_campaigns",
   "outreach_emails",
   "outreach_leads",

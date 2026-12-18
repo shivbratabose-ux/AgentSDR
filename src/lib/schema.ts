@@ -45,6 +45,9 @@ export * from "./auth/schema";
 // design and drizzle-kit must never diff them. See src/lib/leads/schema.ts.
 export * from "./leads/schema";
 
+// Lead scoring: the Ideal Customer Profile and each person's score (src/lib/scoring/).
+export * from "./scoring/schema";
+
 export const domains = pgTable("domains", {
   domain: text("domain").primaryKey(),
   merchantName: text("merchant_name"),

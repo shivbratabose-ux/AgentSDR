@@ -30,6 +30,9 @@ export const SCOPED_TABLES: readonly ScopedTable[] = [
   snake("companies"),
   snake("entity_columns"),
   snake("import_runs"),
+  // Lead scoring (src/lib/scoring/)
+  snake("icp_profiles"),
+  snake("lead_scores"),
   // Prospecting / qualification
   snake("campaigns"),
   snake("targeted_domains"),
