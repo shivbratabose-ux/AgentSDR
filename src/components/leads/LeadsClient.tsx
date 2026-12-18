@@ -26,7 +26,7 @@ type Data<R> = { rows: R[]; total: number } | null;
 type Props = { initialTab: LeadsTab; initialRows: PersonRow[] | CompanyRow[]; initialTotal: number };
 
 const DEFAULT_SORT = "updated";
-const DESC_FIRST = new Set(["updated", "people", "created"]);
+const DESC_FIRST = new Set(["updated", "people", "created", "score"]);
 const freshList = <F,>(filters: F): ListState<F> => ({ query: "", filters, sort: DEFAULT_SORT, direction: "desc", page: 0 });
 const freshPeople = () => freshList<PeopleFilters>(EMPTY_FILTERS);
 const freshCompanies = () => freshList<null>(null);

@@ -4,6 +4,7 @@ import {
   RiCalendarLine,
   RiCpuLine,
   RiEqualizerLine,
+  RiFocus3Line,
   RiGroupLine,
   RiKey2Line,
   RiRobot2Line,
@@ -98,6 +99,7 @@ export const SETTINGS_NAV: { label: string; items: SettingsNavItem[] }[] = [
       { href: "/settings/meetings", label: "Meetings & calls", icon: RiCalendarLine },
       { href: "/settings/columns", label: "Lead columns", icon: RiLayoutColumnLine },
       { href: "/settings/deal-fields", label: "Deal fields", icon: RiListSettingsLine },
+      { href: "/settings/icp", label: "Ideal customer profile", icon: RiFocus3Line },
     ],
   },
   {

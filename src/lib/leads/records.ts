@@ -7,6 +7,7 @@ import { inferCompanyDomainFromEmail, normalizeCompanyDomain, normalizeEmail, no
 import { personProfile } from "./variables";
 import { crmProjectionForPeople } from "@/lib/crm/queries";
 import { crmClassifications, crmRecords } from "@/lib/crm/schema";
+import { leadScores } from "@/lib/scoring/schema";
 import { currentOrganizationId, inOrg } from "@/lib/tenancy/scope";
 
 export type LeadTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -351,7 +352,7 @@ type PersonListInput = {
   hasEmail?: boolean;
   hasLinkedin?: boolean;
   hasPhone?: boolean;
-  sort?: "name" | "title" | "email" | "company" | "updated" | "created";
+  sort?: "name" | "title" | "email" | "company" | "updated" | "created" | "score";
   direction?: "asc" | "desc";
   crmCategory?: "customer" | "interested" | "not_interested" | "other";
   crmWorkflowState?: "unclassified" | "classifying" | "action_required" | "waiting" | "idle" | "paused" | "closed" | "error";
@@ -423,13 +424,18 @@ export async function listPeoplePage(input: PersonListInput = {}) {
     company: companies.name,
     created: people.createdAt,
     updated: people.updatedAt,
+    score: leadScores.score,
   }[input.sort ?? "updated"];
-  const order = input.direction === "asc" ? asc(sortColumn) : desc(sortColumn);
+  // Unscored people sort last either way.
+  const order = input.sort === "score"
+    ? sql`${leadScores.score} ${input.direction === "asc" ? sql`asc` : sql`desc`} nulls last`
+    : input.direction === "asc" ? asc(sortColumn) : desc(sortColumn);
   const [rows, [{ total }]] = await Promise.all([
     db
-      .select({ person: people, company: companies })
+      .select({ person: people, company: companies, score: { score: leadScores.score, tier: leadScores.tier } })
       .from(people)
       .leftJoin(companies, and(eq(people.companyId, companies.id), inOrg(companies)))
+      .leftJoin(leadScores, and(eq(leadScores.personId, people.id), inOrg(leadScores)))
       .where(where)
       .orderBy(order, asc(people.id))
       .limit(limit)
@@ -444,13 +450,14 @@ export async function listPeoplePage(input: PersonListInput = {}) {
   const crm = await crmProjectionForPeople(rows.map((row) => row.person.id));
   return {
     total,
-    rows: rows.map(({ person, company }) => {
+    rows: rows.map(({ person, company, score }) => {
     const profile = personProfile(person, company);
     return {
       person: { ...person, fullName: profile.name, firstName: profile.firstName, lastName: profile.lastName, title: profile.headline },
       company,
       campaigns: memberships.get(person.id) ?? [],
       crm: crm.get(person.id) ?? null,
+      score: score?.score === null || score?.score === undefined ? null : { score: score.score, tier: score.tier },
     };
     }),
   };

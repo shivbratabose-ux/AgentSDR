@@ -5,6 +5,8 @@ export type PersonRow = {
   company: { name: string | null; domain: string } | null;
   campaigns: Campaign[];
   crm: { recordId: string; categoryKey: string | null; subcategory: string | null; workflowState: string; activeChannel: string | null; activeSequence: string | null; currentStep: string | null; lastInboundAt: string | Date | null; lastOutboundAt: string | Date | null; lastInteractionAt: string | Date | null; nextActionAt: string | Date | null; unacknowledgedAiChange: boolean; nextMeetingAt?: string | null } | null;
+  /** The person's lead score (src/lib/scoring/), or null before the first scoring run. */
+  score?: { score: number; tier: "A" | "B" | "C" | "D" | "X" } | null;
 };
 
 export type CompanyRow = {
@@ -57,6 +59,7 @@ export const SORTS: Record<LeadsTab, Array<{ key: string; label: string }>> = {
   people: [
     { key: "updated", label: "Last updated" },
     { key: "created", label: "Date added" },
+    { key: "score", label: "Lead score" },
     { key: "name", label: "Name" },
     { key: "company", label: "Company" },
     { key: "title", label: "Title" },

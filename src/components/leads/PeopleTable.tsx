@@ -8,6 +8,7 @@ import * as Dropdown from "@/components/alignui/dropdown";
 import * as Table from "@/components/alignui/table";
 import * as Tooltip from "@/components/alignui/tooltip";
 import { ContactAvatar } from "@/components/crm/ContactAvatar";
+import { ScoreBadge } from "@/components/scoring/ScoreBadge";
 import { cn } from "@/utils/cn";
 import { Bar, Blob, CampaignSummary, CompanyFavicon, CrmSummary, Empty, ReachIcons, stop, TwoLine } from "./LeadCells";
 import { cellClass, fixedTableStyle, SortableHead } from "./SortableHead";
@@ -26,6 +27,7 @@ function SkeletonRow({ index }: { index: number }) {
       <Table.Cell className={rowCell}><div className="flex gap-2.5">{[0, 1, 2].map((dot) => <Blob key={dot} className="size-4 rounded" />)}</div></Table.Cell>
       <Table.Cell className={rowCell}><div className="flex items-center gap-2"><Blob className="size-5 rounded-full" /><Bar className={wide} /></div></Table.Cell>
       <Table.Cell className={rowCell}><Blob className={cn("h-5 rounded-md", narrow)} /></Table.Cell>
+      <Table.Cell className={rowCell}><Blob className="h-5 w-12 rounded-md" /></Table.Cell>
       <Table.Cell className={rowCell} />
     </Table.Row>
   );
@@ -66,6 +68,9 @@ function PersonTableRow({ row }: { row: PersonRow }) {
       <Table.Cell className={rowCell}><ReachIcons person={person} /></Table.Cell>
       <Table.Cell className={rowCell}><CampaignSummary campaigns={campaigns} /></Table.Cell>
       <Table.Cell className={rowCell}><CrmSummary crm={crm} /></Table.Cell>
+      <Table.Cell className={rowCell}>
+        {row.score ? <ScoreBadge tier={row.score.tier} score={row.score.score} /> : <Empty label="Not scored" />}
+      </Table.Cell>
       <Table.Cell className={cn(rowCell, "pl-0 pr-2")} onClick={stop} onKeyDown={stop}>
         <div className="flex justify-end">
           <Dropdown.Root>
@@ -104,6 +109,7 @@ export function PeopleTable({ rows, sort, direction, onSort, loading }: {
             <SortableHead label="Reach" className="w-28" />
             <SortableHead label="Outreach" className="w-[18%]" />
             <SortableHead label="CRM" />
+            <SortableHead label="Score" sortKey="score" className="w-28" {...head} />
             <SortableHead label={<span className="sr-only">Actions</span>} className="w-12" />
           </tr>
         </Table.Header>
