@@ -1202,9 +1202,11 @@ CREATE TABLE public.call_recordings (
     ai_notes_record_id uuid,
     transcript_fetched boolean DEFAULT false NOT NULL,
     transcript_text text,
+    review_state text DEFAULT 'none'::text NOT NULL,
     CONSTRAINT call_recordings_ai_notes_object_chk CHECK (((ai_notes IS NULL) OR (jsonb_typeof(ai_notes) = 'object'::text))),
     CONSTRAINT call_recordings_ai_notes_status_chk CHECK (((ai_notes_status IS NULL) OR (ai_notes_status = ANY (ARRAY['pending'::text, 'ready'::text, 'failed'::text, 'skipped'::text])))),
-    CONSTRAINT call_recordings_provider_chk CHECK ((provider = 'fathom'::text))
+    CONSTRAINT call_recordings_provider_chk CHECK ((provider = 'fathom'::text)),
+    CONSTRAINT call_recordings_review_state_chk CHECK ((review_state = ANY (ARRAY['none'::text, 'ignored'::text])))
 );
 
 --
@@ -1317,6 +1319,8 @@ CREATE TABLE public.calling_stations (
     automation_started_at timestamp with time zone,
     purpose text DEFAULT 'outreach'::text NOT NULL,
     group_admins jsonb DEFAULT '[]'::jsonb NOT NULL,
+    gologin_profile_managed boolean DEFAULT false NOT NULL,
+    link_qr boolean DEFAULT false NOT NULL,
     CONSTRAINT calling_stations_launcher_chk CHECK ((launcher = ANY (ARRAY['cloak'::text, 'local'::text, 'gologin_sdk'::text, 'gologin_cloud'::text]))),
     CONSTRAINT calling_stations_purpose_chk CHECK ((purpose = ANY (ARRAY['outreach'::text, 'customer'::text]))),
     CONSTRAINT calling_stations_seed_chk CHECK (((fingerprint_seed >= 10000) AND (fingerprint_seed <= 99999))),
@@ -1451,6 +1455,7 @@ CREATE TABLE public.crm_classifications (
     acknowledged_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    suggested_next_action_at timestamp with time zone,
     CONSTRAINT crm_classifications_confidence_chk CHECK (((confidence IS NULL) OR ((confidence >= (0)::numeric) AND (confidence <= (1)::numeric)))),
     CONSTRAINT crm_classifications_context_version_chk CHECK ((expected_context_version >= 0)),
     CONSTRAINT crm_classifications_failed_confidence_chk CHECK (((status = 'failed'::text) OR (confidence IS NOT NULL))),
@@ -1548,6 +1553,7 @@ CREATE TABLE public.crm_drafts (
     auto_send_at timestamp with time zone,
     to_email text,
     cc_emails jsonb,
+    meeting_action jsonb,
     CONSTRAINT crm_drafts_channel_chk CHECK ((channel = ANY (ARRAY['email'::text, 'linkedin'::text, 'whatsapp'::text]))),
     CONSTRAINT crm_drafts_context_chk CHECK ((expected_context_version >= 0)),
     CONSTRAINT crm_drafts_linkedin_subject_chk CHECK (((channel <> 'linkedin'::text) OR (subject IS NULL))),
@@ -1753,10 +1759,13 @@ CREATE TABLE public.crm_meetings (
     calendar_event_id uuid,
     recording_id uuid,
     outcome_source text,
+    answer text,
+    answer_notes text,
+    CONSTRAINT crm_meetings_answer_chk CHECK (((answer IS NULL) OR (answer = ANY (ARRAY['next_step'::text, 'no_show'::text, 'rescheduled'::text, 'not_interested'::text, 'not_now'::text, 'undecided'::text, 'will_install'::text, 'app_installed'::text])))),
     CONSTRAINT crm_meetings_outcome_at_chk CHECK (((outcome IS NULL) = (outcome_at IS NULL))),
     CONSTRAINT crm_meetings_outcome_chk CHECK (((outcome IS NULL) OR (outcome = ANY (ARRAY['showed'::text, 'no_show'::text])))),
     CONSTRAINT crm_meetings_outcome_source_chk CHECK (((outcome_source IS NULL) OR (outcome_source = ANY (ARRAY['person'::text, 'fathom'::text])))),
-    CONSTRAINT crm_meetings_provider_chk CHECK ((provider = ANY (ARRAY['calcom'::text, 'google_calendar'::text]))),
+    CONSTRAINT crm_meetings_provider_chk CHECK ((provider = ANY (ARRAY['calcom'::text, 'google_calendar'::text, 'fathom'::text]))),
     CONSTRAINT crm_meetings_status_chk CHECK ((status = ANY (ARRAY['booked'::text, 'cancelled'::text]))),
     CONSTRAINT crm_meetings_time_chk CHECK ((end_at >= start_at))
 );
@@ -1930,6 +1939,8 @@ CREATE TABLE public.crm_records (
     close_outcome text,
     custom jsonb DEFAULT '{}'::jsonb NOT NULL,
     stage_entered_at timestamp with time zone,
+    case_study_link_sent_count integer DEFAULT 0 NOT NULL,
+    case_study_link_first_sent_at timestamp with time zone,
     CONSTRAINT crm_records_active_channel_chk CHECK (((active_channel IS NULL) OR (active_channel = ANY (ARRAY['email'::text, 'linkedin'::text, 'whatsapp'::text])))),
     CONSTRAINT crm_records_category_lock_chk CHECK (((category_locked IS FALSE) OR (NOT (category_key IS DISTINCT FROM 'customer'::text)))),
     CONSTRAINT crm_records_category_source_chk CHECK (((category_source IS NULL) OR (category_source = ANY (ARRAY['ai'::text, 'human'::text, 'integration'::text])))),
@@ -2125,6 +2136,8 @@ CREATE TABLE public.crm_sequences (
     auto_send_follow_ups boolean DEFAULT false NOT NULL,
     auto_send_reply boolean DEFAULT false NOT NULL,
     then_sequence_id uuid,
+    finish_action text DEFAULT 'bring_back'::text NOT NULL,
+    CONSTRAINT crm_sequences_finish_action_chk CHECK ((finish_action = ANY (ARRAY['bring_back'::text, 'close'::text]))),
     CONSTRAINT crm_sequences_name_chk CHECK ((length(btrim(name)) > 0)),
     CONSTRAINT crm_sequences_status_chk CHECK ((status = ANY (ARRAY['active'::text, 'archived'::text])))
 );
@@ -2145,6 +2158,7 @@ CREATE TABLE public.crm_settings (
     classification_instructions jsonb,
     calling_instructions jsonb,
     booking_url text,
+    case_study_url text,
     CONSTRAINT crm_settings_booking_url_chk CHECK (((booking_url IS NULL) OR ((booking_url ~ '^https?://'::text) AND (length(booking_url) <= 2000)))),
     CONSTRAINT crm_settings_calling_instructions_shape_chk CHECK (((calling_instructions IS NULL) OR ((jsonb_typeof(calling_instructions) = 'array'::text) AND (length((calling_instructions)::text) <= 60000)))),
     CONSTRAINT crm_settings_confidence_chk CHECK (((auto_apply_confidence >= (0)::numeric) AND (auto_apply_confidence <= (1)::numeric))),
@@ -2207,12 +2221,16 @@ CREATE TABLE public.crm_subcategories (
     stage_rank integer,
     handoff_subcategory_id uuid,
     stale_after_days integer,
+    quiet_after_days integer DEFAULT 3,
+    when_quiet text DEFAULT 'bring_back'::text NOT NULL,
     CONSTRAINT crm_subcategories_handoff_not_self_chk CHECK (((handoff_subcategory_id IS NULL) OR (handoff_subcategory_id <> id))),
     CONSTRAINT crm_subcategories_key_chk CHECK ((key ~ '^[a-z][a-z0-9_]*$'::text)),
     CONSTRAINT crm_subcategories_name_chk CHECK ((length(btrim(name)) > 0)),
+    CONSTRAINT crm_subcategories_quiet_after_days_chk CHECK (((quiet_after_days IS NULL) OR (quiet_after_days > 0))),
     CONSTRAINT crm_subcategories_sort_order_chk CHECK ((sort_order >= 0)),
     CONSTRAINT crm_subcategories_stage_rank_chk CHECK (((stage_rank IS NULL) OR (stage_rank >= 1))),
-    CONSTRAINT crm_subcategories_stale_after_days_chk CHECK (((stale_after_days IS NULL) OR (stale_after_days > 0)))
+    CONSTRAINT crm_subcategories_stale_after_days_chk CHECK (((stale_after_days IS NULL) OR (stale_after_days > 0))),
+    CONSTRAINT crm_subcategories_when_quiet_chk CHECK ((when_quiet = ANY (ARRAY['bring_back'::text, 'close'::text, 'loop'::text])))
 );
 
 --
@@ -2727,7 +2745,7 @@ CREATE TABLE public.lead_scores (
     reasons jsonb DEFAULT '[]'::jsonb NOT NULL,
     model_version text NOT NULL,
     computed_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT lead_scores_range_chk CHECK ((((fit >= 0) AND (fit <= 100)) AND ((intent >= 0) AND (intent <= 100)) AND ((score >= 0) AND (score <= 100)))),
+    CONSTRAINT lead_scores_range_chk CHECK (((fit >= 0) AND (fit <= 100) AND ((intent >= 0) AND (intent <= 100)) AND ((score >= 0) AND (score <= 100)))),
     CONSTRAINT lead_scores_reasons_chk CHECK ((jsonb_typeof(reasons) = 'array'::text)),
     CONSTRAINT lead_scores_tier_chk CHECK ((tier = ANY (ARRAY['A'::text, 'B'::text, 'C'::text, 'D'::text, 'X'::text])))
 );
@@ -2964,7 +2982,8 @@ CREATE TABLE public.outreach_emails (
     in_reply_to text,
     "references" text[],
     error text,
-    created_at timestamp with time zone DEFAULT now()
+    created_at timestamp with time zone DEFAULT now(),
+    attempts integer DEFAULT 1 NOT NULL
 );
 
 --
