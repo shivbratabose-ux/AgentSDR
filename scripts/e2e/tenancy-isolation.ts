@@ -159,11 +159,14 @@ function leaksIn(body: string, markers: Set<string>, requestedUrl = ""): string[
 
 type Route = { url: string; methods: string[]; dynamic: boolean; file: string };
 
+/** A path with forward slashes, so route URLs come out right on Windows too. */
+const posix = (path: string) => path.replaceAll("\\", "/");
+
 function walk(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
     const path = join(dir, name);
     if (statSync(path).isDirectory()) walk(path, out);
-    else out.push(path);
+    else out.push(posix(path));
   }
   return out;
 }
@@ -243,7 +246,7 @@ function fill(pattern: string, idsByTable: Map<string, string[]>, aTargetedDomai
 function routes(): Route[] {
   const files = walk(join(ROOT, "api")).filter((f) => f.endsWith("route.ts"));
   return files.map((file) => {
-    const rel = "/" + relative(ROOT, file).replace(/\/route\.ts$/, "");
+    const rel = "/" + posix(relative(ROOT, file)).replace(/\/route\.ts$/, "");
     return { url: rel, methods: [], dynamic: rel.includes("["), file };
   });
 }
@@ -258,7 +261,7 @@ async function methodsOf(file: string): Promise<string[]> {
 function pages(): string[] {
   return walk(ROOT)
     .filter((f) => f.endsWith("page.tsx") && !f.includes("/api/") && !f.includes("/@modal/"))
-    .map((f) => "/" + relative(ROOT, f).replace(/\/?page\.tsx$/, ""))
+    .map((f) => "/" + posix(relative(ROOT, f)).replace(/\/?page\.tsx$/, ""))
     .map((p) => (p === "/" ? "/" : p.replace(/\/$/, "")));
 }
 
