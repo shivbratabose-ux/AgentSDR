@@ -14,6 +14,7 @@ import {
   RiMegaphoneLine,
   RiChatSmile2Line,
   RiPhoneLine,
+  RiRadarLine,
   RiSearchLine,
   RiSendPlaneLine,
   RiWebhookLine,
@@ -157,6 +158,7 @@ export const NAV_SECTIONS: NavSection[] = [
     label: "Data",
     entries: [
       link("/tables", "Tables", RiGridLine),
+      link("/data-mining", "Data mining", RiRadarLine),
       {
         kind: "group",
         id: "prospecting",

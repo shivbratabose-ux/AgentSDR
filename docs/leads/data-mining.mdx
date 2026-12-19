@@ -1,0 +1,59 @@
+---
+title: "Data mining"
+description: "Find new leads in free public sources with OpenLeads, and add the ones you choose to People."
+icon: "radar"
+---
+
+**Data mining** searches free public sources for businesses and people you describe, such as "dentists in Austin". You review what it finds and add the leads you want to [People](/leads/overview). Adding a lead does not contact them.
+
+The searching is done by [OpenLeads](https://github.com/Samyrrrrrr990/openleads), a separate open-source program that runs beside AgentSDR.
+
+## Set it up
+
+You need access to the server AgentSDR runs on.
+
+1. Install OpenLeads and start it:
+
+```bash
+pip install "openleads[all]"
+openleads web --no-open --port 8787
+```
+
+2. Set `OPENLEADS_URL=http://127.0.0.1:8787` in AgentSDR's environment and restart AgentSDR.
+3. Open **Data mining** in the sidebar.
+
+<Warning>
+OpenLeads has no sign-in. Keep it on the same machine or a private network, and never give it a public address. It only listens on the machine it runs on, so an AgentSDR that runs in Docker cannot reach an OpenLeads on the host without extra networking.
+</Warning>
+
+## Search
+
+Say who you want, pick how many leads, and tick the details you need. A search takes up to two minutes, and each organization can run one at a time. **Stop** ends it early.
+
+**Only leads with all of them** drops leads that are missing a detail you ticked.
+
+## Read the results
+
+Free sources can return companies that do not fit your description, so check each lead. Nothing is ticked for you.
+
+The label beside an email is about the address only:
+
+| Label | Meaning |
+|---|---|
+| Found | Published somewhere, or confirmed by the mail server |
+| Found, risky | Published, but it may not accept mail |
+| From a pattern | Built from the way another address at that company is written |
+| Guessed | A common pattern with nothing confirming it |
+| Likely to bounce | Not used. The lead can be added only if it has a LinkedIn profile |
+
+A lead cannot be added when it has no usable email and no LinkedIn profile, or when the company's website publishes an `outreach.txt` that says no cold email.
+
+## Add to People
+
+Someone already in People is left exactly as they are. New people get the source `data-mining`.
+
+## Fill gaps from paid providers
+
+OpenLeads versions with contact-field filling can ask paid providers (Prospeo, People Data Labs) for details the free sources missed. Add the keys in OpenLeads, then set `OPENLEADS_PAID_FILL=true` on the AgentSDR server. The search form then offers the option, off by default.
+
+Every organization on the server spends the same credits, so leave this off if you do not want that.

@@ -259,6 +259,18 @@ names and transcripts — and keeps prompts) and `LANGFUSE_TRACING_ENVIRONMENT`.
 Tests and the public demo never reach Langfuse. Tracing must never break a
 call: failures are logged and swallowed.
 
+## Data mining: OpenLeads stays a separate program
+
+`/data-mining` finds leads through OpenLeads (`docs/leads/data-mining.mdx`;
+code in `src/lib/dataMining/`). OpenLeads is AGPL and AgentSDR is MIT: talk to
+it over HTTP only, and never copy its code here. `OPENLEADS_URL` is env, not a
+platform integration, on purpose: it has no sign-in, one workspace shared by
+every organization, and a private address that a member-typed URL must never
+reach. So send it nothing that identifies an organization and never show what
+its workspace has saved. Paid lookups need `OPENLEADS_PAID_FILL=true` as well
+as the person's choice (`no_fill` is always sent). An import adds new people
+only and leaves existing ones untouched.
+
 ## Campaign priority: which campaign an account works first
 
 Email, LinkedIn and WhatsApp campaigns have a `priority` (urgent / high /

@@ -480,6 +480,17 @@ and sending stops without touching any data. Remove it and restart to resume.
 `.env.example` lists them as `false`; `PAUSE_WHATSAPP_OUTBOUND` is read by the
 code but is not in `.env.example`, so add it yourself.
 
+## Data mining (OpenLeads)
+
+The Data mining page finds leads through OpenLeads, a separate program. See
+[Data mining](leads/data-mining.mdx). Read in
+`src/lib/dataMining/openleads.server.ts`.
+
+| Variable | Required | Default | What it does |
+|---|---|---|---|
+| `OPENLEADS_URL` | For Data mining | empty | Where the AgentSDR server reaches OpenLeads, for example `http://127.0.0.1:8787`. OpenLeads has no sign-in, so keep it on a private address. |
+| `OPENLEADS_PAID_FILL` | No | `false` | `true` lets members choose to fill missing details from the paid providers set up in OpenLeads. Every organization spends the same credits. |
+
 ## Prospecting (domain qualification)
 
 Used only by the Domains / qualification feature, which is slated for removal.

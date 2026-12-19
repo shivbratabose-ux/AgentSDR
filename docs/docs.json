@@ -52,6 +52,7 @@
             "pages": [
               "leads/overview",
               "leads/import",
+              "leads/data-mining",
               "leads/custom-fields"
             ]
           },
