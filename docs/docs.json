@@ -132,6 +132,7 @@
               "self-hosting/docker-compose",
               "self-hosting/from-source",
               "self-hosting/dokploy",
+              "self-hosting/cloud-run",
               "self-hosting/production",
               "self-hosting/demo",
               "self-hosting/troubleshooting"

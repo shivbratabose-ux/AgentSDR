@@ -1,0 +1,130 @@
+---
+title: "Cloud Run, Neon and Cloudflare"
+description: "Run the AgentSDR image on Google Cloud Run with a Neon PostgreSQL database and your domain behind Cloudflare."
+icon: "cloud"
+---
+
+The repository's `Dockerfile` builds one image that serves the whole app: pages, API, webhooks and the background jobs. Here it runs as a single Cloud Run service, the database is a Neon project, and Cloudflare holds your domain.
+
+<Info>
+**What you need**
+
+- A Google Cloud project with billing, and the [`gcloud` CLI](https://cloud.google.com/sdk/docs/install) signed in (`gcloud auth login`).
+- A [Neon](https://neon.tech) project.
+- A domain on Cloudflare.
+- Docker, to build the image (or let Cloud Build do it).
+</Info>
+
+## What runs where
+
+| Piece | Where | Why |
+|---|---|---|
+| The app (pages, API, webhooks, scheduled jobs) | **Cloud Run**, one always-on instance | Every page and route renders on the server, the database driver needs a full runtime, and the email, LinkedIn, WhatsApp and AI-calling senders run inside the app process. |
+| PostgreSQL | **Neon** | Any PostgreSQL 16+ works; the image creates the schema in an empty database. |
+| Domain, TLS, DNS | **Cloudflare** | Proxies your domain to Cloud Run. |
+
+<Warning>
+**Cloudflare Pages cannot host the app.** It serves static files and short-lived functions; AgentSDR needs a long-running server process. Use Pages only for static sites beside it (a landing page, these docs).
+</Warning>
+
+## 1. Neon
+
+1. Pick the [Neon region](https://neon.com/docs/introduction/regions) first, then the Cloud Run region next to it: the app makes several queries per request, so distance adds up. Neon has no region in India; the nearest pair is Singapore for both (Neon `aws-ap-southeast-1`, Cloud Run `asia-southeast1`). A Neon project's region cannot be changed later.
+2. Copy the **direct** connection string, not the `-pooler` one. The app runs one instance with its own pool of 8 (`DB_POOL_MAX`), so it gains nothing from a second pooler, and Neon recommends direct connections for schema setup and migrations.
+3. Leave `DATABASE_SSL` unset: the connection is encrypted by default.
+
+<Note>
+The scheduled jobs query the database every minute, so Neon's compute never auto-suspends. Size and budget for it running all the time.
+</Note>
+
+To check the string before deploying, create the schema from the repository on your machine:
+
+```bash
+DATABASE_URL='postgresql://…neon.tech/neondb?sslmode=require' bun run db:setup
+```
+
+You can skip this; the container creates the schema in an empty database on its first start.
+
+## 2. Secrets
+
+Generate each with `openssl rand -hex 32` and store them in Secret Manager. Back up `INTEGRATION_CREDENTIALS_KEY`: without it the stored integration credentials cannot be decrypted.
+
+```bash
+gcloud services enable run.googleapis.com secretmanager.googleapis.com artifactregistry.googleapis.com cloudbuild.googleapis.com
+
+printf '%s' 'postgresql://…' | gcloud secrets create agentsdr-database-url --data-file=-
+openssl rand -hex 32 | tr -d '\n' | gcloud secrets create agentsdr-auth-secret --data-file=-
+openssl rand -hex 32 | tr -d '\n' | gcloud secrets create agentsdr-credentials-key --data-file=-
+openssl rand -hex 32 | tr -d '\n' | gcloud secrets create agentsdr-unsubscribe-secret --data-file=-
+```
+
+Give the service's runtime account (the Compute Engine default account unless you set one) the **Secret Manager Secret Accessor** role on these secrets.
+
+## 3. Build and push the image
+
+```bash
+REGION=asia-southeast1
+PROJECT=$(gcloud config get-value project)
+gcloud artifacts repositories create agentsdr --repository-format=docker --location=$REGION
+gcloud auth configure-docker $REGION-docker.pkg.dev
+
+IMAGE=$REGION-docker.pkg.dev/$PROJECT/agentsdr/app:$(git rev-parse --short HEAD)
+docker build --platform linux/amd64 -t $IMAGE .
+docker push $IMAGE
+```
+
+Or build in the cloud: `gcloud builds submit --tag $IMAGE`.
+
+## 4. Deploy
+
+```bash
+gcloud run deploy agentsdr \
+  --image=$IMAGE --region=$REGION \
+  --allow-unauthenticated \
+  --min-instances=1 --max-instances=1 --no-cpu-throttling \
+  --cpu=2 --memory=2Gi --timeout=3600 --concurrency=80 \
+  --set-env-vars=APP_URL=https://app.example.com,AUTH_SIGNUP=invite-only \
+  --set-secrets=DATABASE_URL=agentsdr-database-url:latest,BETTER_AUTH_SECRET=agentsdr-auth-secret:latest,INTEGRATION_CREDENTIALS_KEY=agentsdr-credentials-key:latest,UNSUBSCRIBE_SECRET=agentsdr-unsubscribe-secret:latest
+```
+
+| Setting | Why |
+|---|---|
+| `--min-instances=1 --max-instances=1` | The outreach sender has no distributed lock: two instances would each send. Zero instances would stop every background job. |
+| `--no-cpu-throttling` | Keeps CPU allocated between requests, so the in-app scheduler and senders keep running. |
+| `--timeout=3600` | Long-lived streams (the call relay, server-sent updates) stay open. |
+| `APP_URL` | Your final domain, never the `run.app` address: it sets auth cookies, OAuth callbacks and the webhook URLs integrations register. |
+
+Add `RESEND_API_KEY` and `AUTH_EMAIL_FROM` for sign-in email, and `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` for Google sign-in ([Configuration](/configuration)). Cloud Run sets `PORT` itself; the server listens on it.
+
+On its first start the container creates the schema in the empty Neon database and the app is ready.
+
+<Warning>
+The service is public and the **first account can always be created**, even with `AUTH_SIGNUP=invite-only`. Finish the domain, then create your own account at `/sign-up` right away. To keep strangers out until then, deploy with `--no-allow-unauthenticated` first and switch when you are ready to sign up.
+</Warning>
+
+<Note>
+During a deploy Cloud Run briefly runs the old and new revision side by side. Scheduled jobs are claimed in the database and run once, but the email send loop may tick in both for a few seconds. Deploy outside sending hours, or set `PAUSE_EMAIL_OUTBOUND=true` for the deploy.
+</Note>
+
+## 5. Your domain on Cloudflare
+
+Google has to see your domain to issue its certificate, so start with the proxy off:
+
+1. Put a global external Application Load Balancer with a serverless network endpoint group in front of the service, with a Google-managed certificate for your domain. It works in every region and has its own monthly cost. Cloud Run's built-in [domain mapping](https://docs.cloud.google.com/run/docs/mapping-custom-domains) is simpler, but it is a preview feature that Google does not recommend for production, and only some regions have it (`asia-southeast1` does, `asia-south1` does not).
+2. In Cloudflare, add the DNS record Google gives you with the proxy **off** (grey cloud) and wait for the certificate.
+3. Turn the proxy on (orange cloud) and set **SSL/TLS** to **Full (strict)**.
+4. Keep bot challenges off for machine traffic: skip Bot Fight Mode / managed challenges on `/api/webhooks/*`, `/api/v1/*`, `/api/mcp`, `/.well-known/*`, `/api/call-recorder/*` and `/api/call-worker/*`.
+
+## Upgrading and migrations
+
+The image only creates a schema in an **empty** database. Changes to an existing one are the migrations in `scripts/`, which are not in the image; run each new one from a checkout against Neon before deploying the version that needs it:
+
+```bash
+DATABASE_URL='postgresql://…' bun --conditions=react-server run scripts/<migration>.ts
+```
+
+Then build, push and deploy the new image as above. See [Upgrading](/self-hosting/production#upgrading).
+
+## Not covered here
+
+The cloud calling worker (`services/call-worker`) is a separate service that drives browsers for WhatsApp calls. Deploy it only if you use cloud calling numbers; see its README.
