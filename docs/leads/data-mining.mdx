@@ -23,8 +23,51 @@ openleads web --no-open --port 8787
 3. Open **Data mining** in the sidebar.
 
 <Warning>
-OpenLeads has no sign-in. Keep it on the same machine or a private network, and never give it a public address. It only listens on the machine it runs on, so an AgentSDR that runs in Docker cannot reach an OpenLeads on the host without extra networking.
+OpenLeads has no sign-in. Keep it on the same machine or a private network, and never give it a public address.
 </Warning>
+
+### With Docker Compose
+
+`openleads web` only listens on the machine it runs on, so an AgentSDR in Docker needs OpenLeads in a container beside it.
+
+1. Save this as `openleads.Dockerfile` next to your `docker-compose.yml`:
+
+```dockerfile
+FROM python:3.13-slim
+ENV PYTHONUNBUFFERED=1 OPENLEADS_HOME=/data
+RUN pip install --no-cache-dir "openleads[all]" \
+ && useradd --create-home openleads && mkdir /data && chown openleads /data
+USER openleads
+CMD ["python", "-c", "from openleads.web.server import serve; serve(port=8787, open_browser=False, host='0.0.0.0')"]
+```
+
+2. Save this as `docker-compose.override.yml` in the same folder:
+
+```yaml
+services:
+  app:
+    environment:
+      OPENLEADS_URL: http://openleads:8787
+    networks: [default, mining]
+  openleads:
+    build:
+      context: .
+      dockerfile: openleads.Dockerfile
+    restart: unless-stopped
+    environment:
+      OPENLEADS_ALLOWED_HOSTS: openleads
+    volumes:
+      - openleads-data:/data
+    networks: [mining]
+networks:
+  mining:
+volumes:
+  openleads-data:
+```
+
+3. Run `docker compose up -d --build`.
+
+Do not add `ports` to the `openleads` service: without them only AgentSDR can reach it. OpenLeads opens websites it finds, so it is not on the database's network. That is not a firewall: keep a strong `POSTGRES_PASSWORD` too.
 
 ## Search
 
