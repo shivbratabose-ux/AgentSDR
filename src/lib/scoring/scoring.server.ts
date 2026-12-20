@@ -194,10 +194,30 @@ function emptyTierCounts(): Record<LeadTier, number> {
 }
 
 /**
- * Score every person in the organization against its ICP and store the
- * result. Deterministic for a given clock; safe to run again at any time.
+ * A person's score is stale when it is missing, from an older scoring model,
+ * or older than the last change to the person, their company, their CRM
+ * record or their meetings. A colleague's reply is not tracked here; the daily
+ * full rescore (and decay) picks it up.
  */
-export async function recomputeLeadScores(options: { now?: Date } = {}): Promise<ScoringSummary> {
+function staleScoreSql(organizationId: string): SQL {
+  return sql`(
+    s.person_id IS NULL
+    OR s.model_version <> ${SCORING_MODEL_VERSION}
+    OR p.updated_at > s.computed_at
+    OR c.updated_at > s.computed_at
+    OR EXISTS (SELECT 1 FROM crm_records r
+               WHERE r.organization_id = ${organizationId} AND r.person_id = p.id AND r.updated_at > s.computed_at)
+    OR EXISTS (SELECT 1 FROM crm_meetings m
+               WHERE m.organization_id = ${organizationId} AND m.person_id = p.id AND m.updated_at > s.computed_at)
+  )`;
+}
+
+/**
+ * Score the organization's people against its ICP and store the result:
+ * everyone, or with `onlyStale` just those whose score is out of date (see
+ * staleScoreSql). Deterministic for a given clock; safe to run again at any time.
+ */
+export async function recomputeLeadScores(options: { now?: Date; onlyStale?: boolean } = {}): Promise<ScoringSummary> {
   const organizationId = currentOrganizationId();
   const now = options.now ?? new Date();
   const config = await loadIcpConfig();
@@ -212,7 +232,9 @@ export async function recomputeLeadScores(options: { now?: Date } = {}): Promise
              c.linkedin_url AS company_linkedin_url, c.custom AS company_custom
       FROM people p
       LEFT JOIN companies c ON c.id = p.company_id AND c.organization_id = ${organizationId}
+      LEFT JOIN lead_scores s ON s.person_id = p.id AND s.organization_id = ${organizationId}
       WHERE p.organization_id = ${organizationId} AND p.id > ${after}::uuid
+        ${options.onlyStale ? sql`AND ${staleScoreSql(organizationId)}` : sql``}
       ORDER BY p.id
       LIMIT ${BATCH}`))];
     if (!people.length) break;

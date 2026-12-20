@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { upsertManualPerson, type ManualPersonInput } from "@/lib/leads/manualImport";
 import { parseImportRows } from "@/lib/leads/importRows";
 import { authContextErrorResponse, withOrgContext } from "@/lib/auth/context";
+import { scoreNewLeadsQuietly } from "@/lib/scoring/jobs.server";
 
 export const dynamic = "force-dynamic";
 const MAX_ROWS = 5000;
@@ -53,5 +54,7 @@ async function importPeople(req: NextRequest) {
       });
     }
   }
+  // Fill the Score column now rather than at the next lead-scoring run.
+  if (created + updated > 0) await scoreNewLeadsQuietly();
   return NextResponse.json({ total: rows.length, created, updated, failed });
 }

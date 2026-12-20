@@ -424,7 +424,7 @@ export default function IcpSettings() {
             </ul>
           ) : (
             <p className="px-4 py-6 text-paragraph-sm text-text-sub-600">
-              {top ? "No scored leads yet. Add people under Leads, then rescore." : "Loading…"}
+              {top ? "No scored leads yet. Leads are scored when you import them, and new or changed leads within 5 minutes." : "Loading…"}
             </p>
           )}
         </FramePanel>

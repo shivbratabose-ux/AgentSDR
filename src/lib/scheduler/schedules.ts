@@ -23,6 +23,8 @@ export type PlatformJobName =
   | "crm-due-follow-up-drafts"
   | "crm-nothing-left"
   | "meeting-sync"
+  | "lead-scoring"
+  | "lead-scoring-daily"
   | "history-prune";
 
 export type PlatformJob = {
@@ -91,6 +93,21 @@ export const PLATFORM_JOBS: readonly PlatformJob[] = [
     schedule: everyMinutes(5),
     enabled: true,
     description: "Read connected Google Calendars: meetings with leads reach the CRM",
+  },
+  {
+    // New and changed leads get their ICP score without "Rescore now"
+    // (src/lib/scoring/jobs.server.ts); PAUSE_LEAD_SCORING stops both.
+    name: "lead-scoring",
+    schedule: everyMinutes(5),
+    enabled: true,
+    description: "Score new and changed leads against their organization's ICP",
+  },
+  {
+    // Everyone, so intent decays with time and colleagues' replies count.
+    name: "lead-scoring-daily",
+    schedule: dailyAt("01:00", "UTC"),
+    enabled: true,
+    description: "Rescore every lead against its organization's ICP",
   },
   {
     name: "history-prune",
