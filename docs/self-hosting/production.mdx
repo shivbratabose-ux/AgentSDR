@@ -69,6 +69,8 @@ The scheduled jobs run inside the app, so there is nothing to set up: no cron co
 | Daily rollover | Once a day per organization, at the start of that organization's day | Builds the organization's email send queues, renews its Gmail push watches (only needed for [Gmail reply sync](/integrations/gmail-reply-sync)) and resets its LinkedIn accounts' daily limits. **Without it nothing is sent.** |
 | LinkedIn outreach | Every 30 minutes (:00 and :30, UTC) | Syncs accounts, resolves profiles, sends invitations and follow-ups. Each account's working hours and daily limits still apply. |
 | LinkedIn webhook replay | Every 10 minutes | Re-processes failed or abandoned webhook deliveries. |
+| Lead scoring | Every 5 minutes | Scores people whose ICP score is missing or older than a change to them, their company, CRM record or meetings. Sheet and Data mining imports also score their new leads straight away. `PAUSE_LEAD_SCORING=true` stops it and the daily rescore. |
+| Daily lead rescore | Daily at 01:00 UTC | Rescores every lead, so intent fades with time and a colleague's reply counts. |
 | History pruning | Daily at 00:00 UTC | Deletes LinkedIn job history older than 1 day and scheduler records older than 30 days. |
 
 The LinkedIn search queue is not scheduled: it runs when someone clicks Run.
