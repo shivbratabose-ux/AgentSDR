@@ -1,7 +1,7 @@
 import "server-only";
 
 import { createHash } from "node:crypto";
-import { getSessionCookie } from "better-auth/cookies";
+import { sessionCookie } from "@/lib/auth/cookiePrefix";
 import { assertExactKeys, assertObject } from "@/lib/crm/categories";
 import { DEMO_READ_ONLY_MESSAGE, demoRequestBlock } from "@/lib/demo/mode";
 import { migrationMutationBlockReason } from "@/lib/migration/controls";
@@ -122,7 +122,7 @@ export async function readRelayPcm(request: Request): Promise<Uint8Array> {
  * station's recorder token. Null: no credential at all.
  */
 export function repRelayCredential(request: Request): string | null {
-  const token = getSessionCookie(request);
+  const token = sessionCookie(request);
   return token ? credentialHash(`rep:${token}`) : null;
 }
 

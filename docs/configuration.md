@@ -169,6 +169,17 @@ when configured.
 | **Example** | `BETTER_AUTH_SECRET=3f9a...` (64 hex characters) |
 | **Read in** | `src/lib/auth/server.ts` |
 
+### `AUTH_COOKIE_PREFIX`
+
+| | |
+|---|---|
+| **Required?** | No. |
+| **Default** | `better-auth` |
+| **What it does** | The start of the sign-in cookies' names. Browsers share cookies between ports of one host, so two copies on `localhost:3001` and `localhost:3002` sign you out of each other unless one has its own prefix. Letters, digits, `-` and `_` only. Changing it signs everyone out of that copy. |
+| **How to get it** | Choose. |
+| **Example** | `AUTH_COOKIE_PREFIX=agentsdr-dev` |
+| **Read in** | `src/lib/auth/cookiePrefix.ts` |
+
 ### `AUTH_SIGNUP`
 
 | | |

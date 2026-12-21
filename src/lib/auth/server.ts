@@ -10,6 +10,7 @@ import { fetchClientMetadataResource } from "@better-auth/cimd/node";
 import { mcp } from "@better-auth/mcp";
 import { asc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
+import { authCookiePrefix } from "./cookiePrefix";
 import { authEmail, sendAuthEmail } from "./email";
 import { ac, roles } from "./permissions";
 import { authSchema, members } from "./schema";
@@ -61,6 +62,7 @@ export const auth = betterAuth({
   database: drizzleAdapter(db, { provider: "pg", schema: authSchema, usePlural: true }),
   advanced: {
     database: { generateId: "uuid" },
+    cookiePrefix: authCookiePrefix(),
   },
 
   // The JWT plugin's own session-to-JWT endpoint is not wanted: access

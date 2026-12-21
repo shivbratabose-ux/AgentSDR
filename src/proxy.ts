@@ -1,5 +1,5 @@
-import { getSessionCookie } from "better-auth/cookies";
 import { NextRequest, NextResponse } from "next/server";
+import { sessionCookie } from "@/lib/auth/cookiePrefix";
 import { migrationMutationBlockReason } from "@/lib/migration/controls";
 import { DEMO_READ_ONLY_CODE, DEMO_READ_ONLY_MESSAGE, demoRequestBlock, isDemoMode } from "@/lib/demo/mode";
 
@@ -117,7 +117,7 @@ export function proxy(request: NextRequest) {
   // requireOrgContext() in every route and page that touches data
   // (src/lib/auth/context.ts). This only turns visitors without a cookie
   // away early.
-  if (getSessionCookie(request)) return NextResponse.next();
+  if (sessionCookie(request)) return NextResponse.next();
 
   // APIs answer in JSON; a redirect to an HTML page is useless to fetch().
   if (pathname.startsWith("/api/")) {
