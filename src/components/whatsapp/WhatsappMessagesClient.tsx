@@ -480,6 +480,7 @@ export function WhatsappMessagesClient({ initialChatId = null }: { initialChatId
                   value={draft}
                   onChange={setDraft}
                   onSend={send}
+                  recordId={recordId}
                   disabled={!thread}
                   placeholder={`Message ${name.split(" ")[0] || "them"}…`}
                   meta={

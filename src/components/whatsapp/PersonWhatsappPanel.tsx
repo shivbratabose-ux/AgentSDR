@@ -23,6 +23,7 @@ import { cn } from "@/utils/cn";
  */
 export function PersonWhatsappPanel({
   personId,
+  recordId,
   campaignContactId,
   callSessionId,
   prefill,
@@ -32,6 +33,7 @@ export function PersonWhatsappPanel({
   className,
 }: {
   personId: string;
+  recordId?: string | null;
   campaignContactId?: string | null;
   /** The call this message follows up (the latest one), when there is one. */
   callSessionId?: string | null;
@@ -109,6 +111,7 @@ export function PersonWhatsappPanel({
         value={draft}
         onChange={setDraft}
         onSend={send}
+        recordId={recordId}
         disabled={!data || (!canSend && !fallbackSend)}
         rows={3}
         placeholder={canSend || !fallbackSend ? "Write a WhatsApp message… (Enter to send, Shift+Enter for new line)" : "Write a message to open in WhatsApp Web…"}

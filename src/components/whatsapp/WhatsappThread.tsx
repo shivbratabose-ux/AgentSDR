@@ -155,6 +155,7 @@ export function WhatsappComposer({
   value,
   onChange,
   onSend,
+  recordId,
   disabled,
   placeholder = "Write a WhatsApp message…",
   rows = 2,
@@ -164,6 +165,8 @@ export function WhatsappComposer({
   value: string;
   onChange: (value: string) => void;
   onSend: (text: string) => Promise<unknown>;
+  /** The person's CRM record, so the writing tools can see what the lead said. */
+  recordId?: string | null;
   disabled?: boolean;
   placeholder?: string;
   rows?: number;
@@ -204,7 +207,7 @@ export function WhatsappComposer({
         </div>
       )}
       <div className="mb-1 flex justify-end">
-        <WritingTools text={value} onApply={onChange} channel="whatsapp" disabled={disabled || sending} className="h-7 px-2 text-label-xs" />
+        <WritingTools text={value} onApply={onChange} channel="whatsapp" recordId={recordId} disabled={disabled || sending} className="h-7 px-2 text-label-xs" />
       </div>
       <ChatComposer
         value={value}

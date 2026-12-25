@@ -399,7 +399,7 @@ export default function CrmRecordClient({ recordId, variant = "page" }: { record
       </div>
       <div className="order-3 min-w-0 xl:order-first xl:min-h-0">
         {data.activeChannel === "whatsapp"
-          ? <WhatsappRecordPanel personId={String(person.id ?? data.personId)} onSent={() => { announceRecordChanged(recordId); void load(); }}>
+          ? <WhatsappRecordPanel recordId={recordId} personId={String(person.id ?? data.personId)} onSent={() => { announceRecordChanged(recordId); void load(); }}>
               <ConversationPanel conversations={conversations} messages={messages} name={name} avatarUrl={avatarUrl} />
             </WhatsappRecordPanel>
           : <ConversationPanel conversations={conversations} messages={messages} name={name} avatarUrl={avatarUrl} />}
@@ -599,7 +599,7 @@ function RecordHeader({ back, stacked, data, person, name, avatarUrl, currentSte
  * with a composer (sent through Unipile), and the CRM's all-channel timeline
  * one toggle away. The Call button lives in the lead header above.
  */
-function WhatsappRecordPanel({ personId, onSent, children }: { personId: string; onSent: () => void; children: React.ReactNode }) {
+function WhatsappRecordPanel({ personId, recordId, onSent, children }: { personId: string; recordId: string; onSent: () => void; children: React.ReactNode }) {
   const [view, setView] = useState<"whatsapp" | "all">("whatsapp");
   return (
     <div className="flex h-full min-h-[28rem] flex-col gap-2">
@@ -614,7 +614,7 @@ function WhatsappRecordPanel({ personId, onSent, children }: { personId: string;
           ? <Frame className="h-full">
               <FrameHeader title="WhatsApp" description="The live thread, sent through the linked number." />
               <FramePanel className="flex min-h-0 flex-col overflow-hidden p-4 sm:p-4">
-                <PersonWhatsappPanel personId={personId} onSent={onSent} className="flex min-h-0 flex-1 flex-col" heightClass="min-h-0 flex-1" />
+                <PersonWhatsappPanel personId={personId} recordId={recordId} onSent={onSent} className="flex min-h-0 flex-1 flex-col" heightClass="min-h-0 flex-1" />
               </FramePanel>
             </Frame>
           : children}

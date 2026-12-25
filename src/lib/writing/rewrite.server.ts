@@ -27,7 +27,8 @@ import { MAX_REWRITE_BRIEF, MAX_REWRITE_TEXT, REWRITE_OPTION_COUNT, REWRITE_TOOL
  * (Regenerating, src/lib/crm/drafts.ts, is the other thing: a new draft.)
  */
 const TIMEOUT_MS = 45_000;
-const MAX_OUTPUT_TOKENS = 8_000;
+/** Room for the model's thinking, plus every version of a long message in full. */
+const outputTokens = (input: RewriteInput) => Math.min(24_000, 6_000 + input.options * Math.ceil(input.text.length / 2));
 const MAX_CONTEXT_TEXT = 6_000;
 
 const REWRITE_PROMPTS = ["writing/rewrite-system", "writing/rewrite-user", "writing/style"] as const;
@@ -204,7 +205,7 @@ export async function rewriteText(
     const answer = await (dependencies.complete ?? completeStructuredWithOpenRouter)({
       ...prompt,
       timeoutMs: TIMEOUT_MS,
-      maxOutputTokens: MAX_OUTPUT_TOKENS,
+      maxOutputTokens: outputTokens(input),
       schemaName: "message_versions",
       schemaDescription: tool.text,
       accept: (text) => { readRewriteVersions(text, input, withSubject); },
