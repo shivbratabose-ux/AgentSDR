@@ -29,7 +29,7 @@ import { currentOrganizationId, inOrg } from "@/lib/tenancy/scope";
 import { encodeMeetingLogCursor, MEETING_LOG_PAGE_SIZE, type MeetingEntryRef, type MeetingLogQuery } from "./logRules";
 import { readStoredNotes } from "./notesRules";
 import { callRecordings, type CalendarEventAttendee, type CallRecordingActionItem, type CallRecordingInvitee } from "./schema";
-import type { MeetingLogAttendee, MeetingLogEntry, MeetingLogRecording, MeetingLogResponse, MeetingLogSource, MeetingLogTab, MeetingNotesStatus } from "./types";
+import { isCalendarProvider, type MeetingLogAttendee, type MeetingLogEntry, type MeetingLogRecording, type MeetingLogResponse, type MeetingLogSource, type MeetingLogTab, type MeetingNotesStatus } from "./types";
 
 type LogRow = {
   entry_id: string;
@@ -105,7 +105,7 @@ with ev_all as (
   select e.id, e.connection_id, e.title, e.start_at, e.end_at, e.status, e.attendees, e.external_emails,
     e.person_id, e.crm_meeting_id, e.review_state, e.historical, e.created_at,
     coalesce(e.ical_uid, e.google_event_id) as group_key,
-    c.user_id as conn_user_id,
+    c.user_id as conn_user_id, c.provider as conn_provider,
     exists (select 1 from crm_meetings own where own.organization_id = ${org} and own.calendar_event_id = e.id) as owns_meeting
   from calendar_events e
   join member_connections c on c.id = e.connection_id and c.organization_id = ${org}
@@ -122,7 +122,7 @@ ev as (
 ),
 entries as (
   select 'ev:' || ev.id::text as entry_id, 'ev'::text as kind, ev.id as event_id, null::uuid as own_recording_id,
-    ev.start_at, ev.end_at, ev.title, 'google_calendar'::text as source,
+    ev.start_at, ev.end_at, ev.title, ev.conn_provider as source,
     case when ev.status = 'cancelled' or m.status = 'cancelled' then 'cancelled' else 'booked' end as status,
     ev.historical, coalesce(m.person_id, ev.person_id) as person_id, m.crm_record_id as record_id, m.id as meeting_id,
     ev.connection_id, ev.review_state, ev.group_ids, ev.group_user_ids,
@@ -140,7 +140,7 @@ entries as (
   where m.organization_id = ${org}
     and not exists (select 1 from calendar_events e
       where e.organization_id = ${org} and (e.id = m.calendar_event_id or e.crm_meeting_id = m.id))
-    and not (m.provider = 'google_calendar' and m.status = 'cancelled' and m.calendar_event_id is null)
+    and not (m.provider in ('google_calendar', 'outlook_calendar') and m.status = 'cancelled' and m.calendar_event_id is null)
   union all
   select 'rec:' || r.id::text, 'rec', null::uuid, r.id,
     coalesce(r.recording_start_at, r.scheduled_start_at, r.created_at),
@@ -266,7 +266,7 @@ function attendeesOf(row: LogRow): MeetingLogAttendee[] {
 }
 
 function sourceOf(value: string): MeetingLogSource {
-  return value === "google_calendar" || value === "fathom" ? value : "calcom";
+  return isCalendarProvider(value) || value === "fathom" ? value : "calcom";
 }
 
 function toEntry(row: LogRow): MeetingLogEntry {

@@ -5,10 +5,11 @@
  * (docs/crm/meetings-integrations-plan.md, "UI split"), and a field it does
  * not send yet reads as null rather than breaking the screen.
  */
+import { CALENDAR_PROVIDER_LABEL, isCalendarProvider, type CalendarProvider } from "@/lib/meetings/types";
 import { agendaSection, localDayKey, type AgendaMeeting, type AgendaSection } from "@/lib/crm/meetingsAgendaRules";
 
 /** Fathom is a source only in the meetings log (a recording with no calendar event). */
-export type MeetingSource = "calcom" | "google_calendar" | "fathom";
+export type MeetingSource = "calcom" | CalendarProvider | "fathom";
 export type MeetingOutcomeSource = "person" | "fathom";
 
 /** An agenda meeting with the fields the calendar and Fathom integrations add (all optional on the wire). */
@@ -66,7 +67,7 @@ export function parseMeetingItem(value: unknown): MeetingItem | null {
     outcome: raw.outcome === "showed" || raw.outcome === "no_show" ? raw.outcome : null,
     startAt,
     endAt,
-    provider: raw.provider === "google_calendar" ? "google_calendar" : "calcom",
+    provider: isCalendarProvider(raw.provider) ? raw.provider : "calcom",
     title: str(raw.title),
     meetingUrl: safeUrl(raw.meetingUrl),
     calendarUrl: safeUrl(raw.calendarUrl),
@@ -89,7 +90,7 @@ export function meetingTitle(meeting: { title?: string | null; personName?: stri
   return meeting.title?.trim() || `Meeting with ${meeting.personName?.trim() || "a lead"}`;
 }
 
-export const SOURCE_LABELS: Record<MeetingSource, string> = { calcom: "Cal.com", google_calendar: "Google Calendar", fathom: "Fathom" };
+export const SOURCE_LABELS: Record<MeetingSource, string> = { calcom: "Cal.com", ...CALENDAR_PROVIDER_LABEL, fathom: "Fathom" };
 
 export type MeetingFilters = { search: string; pipeline: string; source: "" | MeetingSource };
 export const EMPTY_MEETING_FILTERS: MeetingFilters = { search: "", pipeline: "", source: "" };

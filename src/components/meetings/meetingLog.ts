@@ -21,6 +21,7 @@ import type {
   MeetingNotesSuggestedField,
   RecordedCallActionItemView,
 } from "@/lib/meetings/types";
+import { isCalendarProvider } from "@/lib/meetings/types";
 import { safeUrl } from "./meetingView";
 
 export type { MeetingLogAttendee, MeetingLogSource, MeetingLogTab, MeetingNotes };
@@ -229,7 +230,7 @@ export function parseMeetingLogEntry(value: unknown): MeetingLogEntry | null {
     startAt,
     endAt: iso(raw.endAt) ?? startAt,
     title: str(raw.title),
-    source: raw.source === "google_calendar" || raw.source === "fathom" ? raw.source : "calcom",
+    source: isCalendarProvider(raw.source) || raw.source === "fathom" ? raw.source : "calcom",
     status: raw.status === "cancelled" ? "cancelled" : "booked",
     historical: raw.historical === true,
     attendees,

@@ -1453,8 +1453,8 @@ export const crmBoardViews = pgTable(
 
 export type CrmMeetingStatus = "booked" | "cancelled";
 export type CrmMeetingOutcome = "showed" | "no_show";
-/** Where a meeting came from: a Cal.com booking, or an event on a connected Google Calendar. */
-export type CrmMeetingProvider = "calcom" | "google_calendar" | "fathom";
+/** Where a meeting came from: a Cal.com booking, or an event on a connected calendar. */
+export type CrmMeetingProvider = "calcom" | "google_calendar" | "outlook_calendar" | "fathom";
 export type CrmMeetingOutcomeSource = "person" | "fathom";
 
 /**
@@ -1487,7 +1487,7 @@ export const crmMeetings = pgTable(
     /** What a person said happened (meetingAnswerRules.ts); scripts/add-meeting-answers.ts. */
     answer: text("answer").$type<MeetingAnswer>(),
     answerNotes: text("answer_notes"),
-    /** The Google Calendar event this meeting stands for (src/lib/meetings/), when one does. */
+    /** The calendar event this meeting stands for (src/lib/meetings/), when one does. */
     calendarEventId: uuid("calendar_event_id").references((): AnyPgColumn => calendarEvents.id, { onDelete: "set null" }),
     /** The recorded call of this meeting (Fathom). */
     recordingId: uuid("recording_id").references((): AnyPgColumn => callRecordings.id, { onDelete: "set null" }),
@@ -1502,7 +1502,7 @@ export const crmMeetings = pgTable(
     uniqueIndex("crm_meetings_provider_uid_uq")
       .on(table.provider, table.providerBookingUid)
       .where(sql`${table.providerBookingUid} IS NOT NULL`),
-    check("crm_meetings_provider_chk", sql`${table.provider} IN ('calcom', 'google_calendar', 'fathom')`),
+    check("crm_meetings_provider_chk", sql`${table.provider} IN ('calcom', 'google_calendar', 'outlook_calendar', 'fathom')`),
     check(
       "crm_meetings_answer_chk",
       sql`${table.answer} IS NULL OR ${table.answer} IN ('next_step', 'no_show', 'rescheduled', 'not_interested', 'not_now', 'undecided', 'will_install', 'app_installed')`,

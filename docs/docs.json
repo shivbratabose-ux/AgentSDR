@@ -161,6 +161,7 @@
               "integrations/resend",
               "integrations/google-sign-in",
               "integrations/google-calendar",
+              "integrations/outlook-calendar",
               "integrations/fathom"
             ]
           },

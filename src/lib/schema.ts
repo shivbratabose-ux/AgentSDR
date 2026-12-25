@@ -30,7 +30,7 @@ export * from "./scheduler/schema";
 // API keys for the public API (/api/v1/*, src/lib/publicApi/).
 export * from "./publicApi/schema";
 
-// Meetings & calls: each person's Google Calendar / Fathom connection, calendar
+// Meetings & calls: each person's calendar / Fathom connection, calendar
 // events and recorded calls (src/lib/meetings/).
 export * from "./meetings/schema";
 

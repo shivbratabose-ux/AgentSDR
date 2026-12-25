@@ -16,7 +16,7 @@ export const MEETING_STAGE_KEYS = {
 export type MeetingRow = {
   id: string;
   /** Where the meeting came from; absent = Cal.com. */
-  provider?: "calcom" | "google_calendar" | "fathom";
+  provider?: "calcom" | "google_calendar" | "outlook_calendar" | "fathom";
   providerBookingUid: string | null;
   status: "booked" | "cancelled";
   startAt: Date;
@@ -51,7 +51,7 @@ const SAME_MEETING_WINDOW_MS = 30 * 60 * 1000;
  * replaces the open meeting — the uid it reschedules, or simply an open
  * meeting still ahead — moves that meeting; otherwise it is a new meeting.
  * An open meeting already over keeps its "Did they show up?" question.
- * A meeting read from a Google Calendar is taken over only when it starts
+ * A meeting read from a calendar is taken over only when it starts
  * within 30 minutes of the booking (the calendar copy of this very booking,
  * synced first); any other calendar meeting is a meeting of its own.
  */
@@ -113,11 +113,11 @@ export function bookingMovesStage(record: RecordStage, target: { id: string; sta
 }
 
 /** Where a meeting event came from, as notes and the timeline name it. */
-export type MeetingSourceName = "Cal.com" | "Google Calendar";
+export type MeetingSourceName = "Cal.com" | "Google Calendar" | "Outlook Calendar";
 
 /** The stage-move note a booking leaves; drafts read it as what happened (stageMove.ts). */
 export function bookingNote(kind: "booked" | "cancelled", startAt: Date | null, via: MeetingSourceName = "Cal.com"): string {
   if (kind === "cancelled") return startAt ? `Cancelled the meeting booked for ${startAt.toISOString()} (${via})` : `Cancelled the meeting (${via})`;
-  if (via === "Google Calendar") return startAt ? `A meeting for ${startAt.toISOString()} is on our calendar (Google Calendar)` : "A meeting is on our calendar (Google Calendar)";
+  if (via !== "Cal.com") return startAt ? `A meeting for ${startAt.toISOString()} is on our calendar (${via})` : `A meeting is on our calendar (${via})`;
   return startAt ? `Booked a meeting for ${startAt.toISOString()} through the booking link (Cal.com)` : "Booked a meeting (Cal.com)";
 }

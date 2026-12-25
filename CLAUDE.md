@@ -46,7 +46,7 @@ Drizzle table definitions live in domain-scoped files, not one central schema:
 - `src/lib/scheduler/schema.ts` — the in-process scheduler's slot claims
   (`scheduled_job_runs`, platform-wide; see `src/lib/scheduler/`)
 - `src/lib/publicApi/schema.ts` - API keys for the public API (`api_keys`)
-- `src/lib/meetings/schema.ts` — each person's Google Calendar / Fathom
+- `src/lib/meetings/schema.ts` — each person's Google / Outlook Calendar / Fathom
   connection, calendar events, recorded calls (see "Meetings and calls")
 - `src/lib/auth/schema.ts` — Better Auth: users, sessions, accounts,
   verifications, organizations, members, invitations, teams, team_members
@@ -652,7 +652,7 @@ message; each read overlaps it by ten minutes and skips what
 new conversation id, so its References decide the thread
 (`threadOfReferences`). Prove changes with `scripts/e2e/microsoft-mail.ts`.
 
-## Meetings and calls: Google Calendar and Fathom
+## Meetings and calls: Google Calendar, Outlook Calendar and Fathom
 
 Contract: `docs/crm/meetings-integrations-plan.md`; code in `src/lib/meetings/`,
 schema `scripts/create-meeting-integrations.ts`. Unlike platform integrations,
@@ -662,11 +662,28 @@ Settings → Meetings & calls. Google uses the app's own OAuth client
 (`GOOGLE_CLIENT_ID/SECRET`, env like sign-in; `calendar.readonly`, offline):
 `/api/integrations/google-calendar/connect` → `/callback` (signed-in, not
 public; HMAC state with `BETTER_AUTH_SECRET` + nonce cookie).
+Outlook (`outlook_calendar`, migration `scripts/add-outlook-calendar.ts`)
+signs each person in to the **organization's own** Entra app, the
+`microsoft` platform credentials, with delegated `Calendars.Read`:
+`/api/integrations/outlook-calendar/connect` → `/callback`. Its state is
+signed for its own purpose, so neither provider's is accepted by the other.
 
 `calendarSync.ts` reads `primary` (singleEvents, showDeleted, 180 days back,
 then the sync token; 410 → full sync; `invalid_grant` → status `error`) into
 `calendar_events` — platform job `meeting-sync` every 5 min (production only,
 `PAUSE_MEETING_SYNC`) and "Sync now" (`POST /api/integrations/sync`).
+Both providers hand their events to `calendarEvents.ts`; everything after it
+is shared. `outlookSync.ts` has no change feed to follow (Microsoft's covers a
+fixed date range), so it reads the whole window (180 days back once, then a
+week; 180 ahead) and applies only rows that differ. For Outlook
+`calendar_events.google_updated_at` means "applied to the CRM at": null is
+retried, and an unchanged event is never applied again, or it would undo a
+person's unlink. A meeting missing from a **complete** listing is looked up
+before it is cancelled. Microsoft replaces the refresh token on every use:
+`replaceOutlookCredentials` stores it only over the one it replaces. Only the
+person's own refusal (`needsPersonSignIn`) asks for a reconnect; an expired
+app secret or an outage leaves the connection active with a note. Test:
+`scripts/e2e/microsoft-calendar.ts`.
 `matching.ts`: an event with an outside attendee (domain not a member's;
 free-mail always outside) who has not declined matches the person by email,
 else by non-free company domain (one with a record first); found and not

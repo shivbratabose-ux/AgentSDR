@@ -43,6 +43,7 @@ import {
   type MeetingSourceName,
 } from "./meetingRules";
 import { calendarEventDecision, type CalendarEventDecision } from "@/lib/meetings/rules";
+import { CALENDAR_PROVIDER_LABEL, type CalendarProvider } from "@/lib/meetings/types";
 import { moveRecordStageInTransaction } from "./operations";
 import { findPeopleCrmRecord, lockCrmRecord, type CrmRecord } from "./records";
 import { type CrmExecutor, type CrmTransaction, withCrmTransaction } from "./repository";
@@ -192,12 +193,12 @@ async function tryMoveStage(
 //
 // What a meeting event does to the record, whoever reports it: a Cal.com
 // webhook (applyBooked / applyCancelled below), a booking AgentSDR made
-// itself, or an event on a connected Google Calendar
+// itself, or an event on a connected calendar
 // (applyCalendarEventToRecord, src/lib/meetings/matching.ts).
 
 type MeetingSource = { via: MeetingSourceName; actorRef: string };
 const CALCOM: MeetingSource = { via: "Cal.com", actorRef: "Cal.com" };
-const GOOGLE_CALENDAR: MeetingSource = { via: "Google Calendar", actorRef: "Google Calendar" };
+const calendarSource = (provider: CalendarProvider): MeetingSource => ({ via: CALENDAR_PROVIDER_LABEL[provider], actorRef: CALENDAR_PROVIDER_LABEL[provider] });
 
 type LeadMeeting = MeetingRow & { provider: CrmMeetingProvider; calendarEventId: string | null; answer: string | null };
 
@@ -376,7 +377,7 @@ async function applyBooked(tx: CrmTransaction, record: CrmRecord, event: CalcomB
 
   if (decision.action === "none") return result("ignored");
   if (decision.action === "update") {
-    // A meeting first read from a Google Calendar becomes Cal.com's once its booking arrives.
+    // A meeting first read from a calendar becomes Cal.com's once its booking arrives.
     const set = event.uid ? { providerBookingUid: event.uid, provider: "calcom" as const } : {};
     await moveMeetingInTransaction(tx, record, { meetingId: decision.meetingId, startAt, endAt, startChanged: decision.startChanged, set });
     return result("rescheduled");
@@ -423,7 +424,7 @@ export async function recordOwnCalcomBooking(recordId: string, event: CalcomBook
   });
 }
 
-// --- Google Calendar events -------------------------------------------------------
+// --- calendar events --------------------------------------------------------------
 
 export type CalendarMeetingResult = {
   action: CalendarEventDecision["action"];
@@ -433,7 +434,7 @@ export type CalendarMeetingResult = {
 };
 
 /**
- * One event on a connected Google Calendar against the record it was matched
+ * One event on a connected Google or Outlook calendar against the record it was matched
  * to (src/lib/meetings/matching.ts), through the same core as a Cal.com
  * booking: a new event books a meeting and moves the record to Meeting
  * Booked; a moved one reschedules it; a cancelled one (or every outside
@@ -445,7 +446,7 @@ export type CalendarMeetingResult = {
 export async function applyCalendarEventToRecordInTransaction(
   tx: CrmTransaction,
   recordId: string,
-  event: { calendarEventId: string; live: boolean; startAt: Date; endAt: Date },
+  event: { provider: CalendarProvider; calendarEventId: string; live: boolean; startAt: Date; endAt: Date },
 ): Promise<CalendarMeetingResult> {
   const record = await lockCrmRecord(tx, recordId);
   const meetings = await meetingsOf(tx, record.id);
@@ -481,16 +482,16 @@ export async function applyCalendarEventToRecordInTransaction(
       await moveMeetingInTransaction(tx, record, { meetingId: decision.meetingId, startAt: event.startAt, endAt, startChanged: true });
       return { action: "update", meetingId: decision.meetingId, stageMoved: false };
     case "cancel": {
-      const { stageMoved } = await cancelMeetingInTransaction(tx, record, decision.meetingId, meetings, WEBHOOK_EVENT, GOOGLE_CALENDAR);
+      const { stageMoved } = await cancelMeetingInTransaction(tx, record, decision.meetingId, meetings, WEBHOOK_EVENT, calendarSource(event.provider));
       return { action: "cancel", meetingId: decision.meetingId, stageMoved };
     }
     case "insert": {
       const booked = await bookMeetingInTransaction(
         tx,
         record,
-        { provider: "google_calendar", calendarEventId: event.calendarEventId, startAt: event.startAt, endAt },
+        { provider: event.provider, calendarEventId: event.calendarEventId, startAt: event.startAt, endAt },
         WEBHOOK_EVENT,
-        GOOGLE_CALENDAR,
+        calendarSource(event.provider),
       );
       if (booked) return { action: "insert", meetingId: booked.meetingId, stageMoved: booked.stageMoved };
       // Another sync recorded this event's meeting first.

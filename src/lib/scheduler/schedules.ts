@@ -96,12 +96,12 @@ export const PLATFORM_JOBS: readonly PlatformJob[] = [
     description: "Leads with nothing left to do: close them or start the Long-term loop, as their stage says",
   },
   {
-    // Every active Google Calendar connection in every organization
+    // Every active calendar connection in every organization
     // (src/lib/meetings/calendarSync.ts); PAUSE_MEETING_SYNC stops it.
     name: "meeting-sync",
     schedule: everyMinutes(5),
     enabled: true,
-    description: "Read connected Google Calendars: meetings with leads reach the CRM",
+    description: "Read connected Google and Outlook calendars: meetings with leads reach the CRM",
   },
   {
     // New and changed leads get their ICP score without "Rescore now"

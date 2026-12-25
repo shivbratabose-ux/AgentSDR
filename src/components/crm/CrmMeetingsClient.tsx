@@ -358,7 +358,7 @@ export function CrmMeetingsClient() {
     <div className="space-y-5">
       <PageHeader
         title="Meetings"
-        description="Every meeting with someone outside the team: Cal.com bookings, your team's Google Calendars and Fathom recordings."
+        description="Every meeting with someone outside the team: Cal.com bookings, your team's Google and Outlook calendars, and Fathom recordings."
         actions={<Button.Root variant="neutral" mode="stroke" size="xsmall" asChild><Link href={SETTINGS_HREF}><Button.Icon as={RiSettings3Line} />Meetings & calls</Link></Button.Root>}
       />
 
@@ -420,7 +420,7 @@ export function CrmMeetingsClient() {
                 <p className="border-b border-stroke-soft-200 px-4 py-2 text-paragraph-xs text-text-sub-600">Meetings with people who aren&apos;t in AgentSDR, or that weren&apos;t matched to a lead. Link each to a lead, or create one from an attendee.</p>
               )}
               {!entries.length ? (
-                <EmptyPanel tab={tab} filtering={filtering} onClearFilters={clearFilters} googleConnected={connections.googleConnected} fathomConnected={connections.fathomConnected} connectionsLoaded={connections.loaded} />
+                <EmptyPanel tab={tab} filtering={filtering} onClearFilters={clearFilters} calendarConnected={connections.calendarConnected} fathomConnected={connections.fathomConnected} connectionsLoaded={connections.loaded} />
               ) : (
                 <div className="divide-y divide-stroke-soft-200">
                   {days.map((day) => (
@@ -508,27 +508,27 @@ function ConnectAction() {
   return <Button.Root variant="neutral" mode="stroke" size="xsmall" asChild><Link href={SETTINGS_HREF}><Button.Icon as={RiSettings3Line} />Open Meetings & calls</Link></Button.Root>;
 }
 
-function EmptyPanel({ tab, filtering, onClearFilters, googleConnected, fathomConnected, connectionsLoaded }: {
+function EmptyPanel({ tab, filtering, onClearFilters, calendarConnected, fathomConnected, connectionsLoaded }: {
   tab: MeetingLogTab;
   filtering: boolean;
   onClearFilters: () => void;
-  googleConnected: boolean;
+  calendarConnected: boolean;
   fathomConnected: boolean;
   connectionsLoaded: boolean;
 }) {
   if (filtering) {
     return <EmptyState compact icon={RiSearchLine} title="No meetings match" description="Try another search, or clear the filters." action={<Button.Root variant="neutral" mode="stroke" size="xsmall" onClick={onClearFilters}>Clear filters</Button.Root>} />;
   }
-  const noCalendar = connectionsLoaded && !googleConnected;
+  const noCalendar = connectionsLoaded && !calendarConnected;
   if (tab === "upcoming") {
-    return <EmptyState compact icon={RiCalendarEventLine} title="Nothing booked ahead" description={noCalendar ? "Connect your Google Calendar in Settings → Meetings & calls, so meetings you book yourself show up here too." : "New bookings and calendar meetings with people outside the team show up here."} action={noCalendar ? <ConnectAction /> : undefined} />;
+    return <EmptyState compact icon={RiCalendarEventLine} title="Nothing booked ahead" description={noCalendar ? "Connect your calendar in Settings → Meetings & calls, so meetings you book yourself show up here too." : "New bookings and calendar meetings with people outside the team show up here."} action={noCalendar ? <ConnectAction /> : undefined} />;
   }
   if (tab === "needs_answer") {
     return <EmptyState compact icon={RiCheckboxCircleLine} title="All caught up" description="Every meeting that has ended has an answer." />;
   }
   if (tab === "past") {
     return noCalendar && connectionsLoaded && !fathomConnected
-      ? <EmptyState icon={RiCalendarCheckLine} title="No meetings yet" description="Meetings appear here when a lead books through your Cal.com link, or when you connect your Google Calendar or Fathom in Settings → Meetings & calls." action={<ConnectAction />} />
+      ? <EmptyState icon={RiCalendarCheckLine} title="No meetings yet" description="Meetings appear here when a lead books through your Cal.com link, or when you connect your calendar or Fathom in Settings → Meetings & calls." action={<ConnectAction />} />
       : <EmptyState compact icon={RiHistoryLine} title="No past meetings" description="Meetings that have ended show up here, newest first." />;
   }
   return (
@@ -537,7 +537,7 @@ function EmptyPanel({ tab, filtering, onClearFilters, googleConnected, fathomCon
       icon={RiUserSearchLine}
       title="Every meeting is on a lead"
       description={noCalendar
-        ? "Meetings with people not in AgentSDR land here once your Google Calendar or Fathom is connected — link them to a lead or create one."
+        ? "Meetings with people not in AgentSDR land here once your calendar or Fathom is connected — link them to a lead or create one."
         : "Meetings with people not in AgentSDR land here — link them to a lead or create one."}
       action={noCalendar ? <ConnectAction /> : undefined}
     />

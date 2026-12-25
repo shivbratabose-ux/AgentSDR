@@ -14,13 +14,13 @@ export type AgendaMeeting = {
   outcome: "showed" | "no_show" | null;
   startAt: string;
   endAt: string;
-  /** Where it came from: a Cal.com booking or a connected Google Calendar. */
-  provider: "calcom" | "google_calendar" | "fathom";
+  /** Where it came from: a Cal.com booking or a connected calendar. */
+  provider: "calcom" | "google_calendar" | "outlook_calendar" | "fathom";
   /** The calendar event's title, when it came from (or is linked to) one; else null. */
   title: string | null;
   /** The join link (Meet, Zoom, …) from the calendar event, when known. */
   meetingUrl: string | null;
-  /** The Google Calendar event (htmlLink), when known. */
+  /** The event in Google Calendar or Outlook, when known. */
   calendarUrl: string | null;
   /** Whose calendar organised it, when known. */
   organizerEmail: string | null;

@@ -7,8 +7,8 @@ import type { MeetingSyncResponse } from "@/lib/meetings/types";
 import { runInOrganization } from "@/lib/tenancy/scope";
 
 /**
- * POST /api/integrations/sync — "Sync now": reads every active Google
- * Calendar connection of the current organization, and reconciles every
+ * POST /api/integrations/sync — "Sync now": reads every active
+ * calendar connection of the current organization, and reconciles every
  * Fathom one (recordings since its last sync, less a day; any member may ask).
  * Works while PAUSE_MEETING_SYNC holds the scheduled job.
  */

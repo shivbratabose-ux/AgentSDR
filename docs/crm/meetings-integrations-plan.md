@@ -1,5 +1,9 @@
 # Google Calendar and Fathom: meetings and calls reach the CRM by themselves
 
+> Outlook Calendar was added later (25 Dec 2026) and shares everything after
+> the reading: see "Meetings and calls" in CLAUDE.md and
+> `docs/integrations/outlook-calendar.mdx`.
+
 Decided 4 Dec 2026. Every build slice follows this file.
 
 ## What a person sees

@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { CALENDAR_PROVIDERS } from "@/lib/meetings/types";
 
 export type MeetingConnectionsState = {
   loaded: boolean;
-  /** Someone in the organization has an active Google Calendar connection. */
-  googleConnected: boolean;
+  /** Someone in the organization has an active calendar connection (Google or Outlook). */
+  calendarConnected: boolean;
   /** Someone in the organization has an active Fathom connection. */
   fathomConnected: boolean;
 };
@@ -17,7 +18,7 @@ export type MeetingConnectionsState = {
  * request (the answer is then "not loaded").
  */
 export function useMeetingConnections(enabled = true): MeetingConnectionsState {
-  const [state, setState] = useState<MeetingConnectionsState>({ loaded: false, googleConnected: false, fathomConnected: false });
+  const [state, setState] = useState<MeetingConnectionsState>({ loaded: false, calendarConnected: false, fathomConnected: false });
   useEffect(() => {
     if (!enabled) return;
     let live = true;
@@ -29,9 +30,9 @@ export function useMeetingConnections(enabled = true): MeetingConnectionsState {
           ? (body as { connections: Array<{ provider?: unknown; status?: unknown }> }).connections
           : [];
         const active = (provider: string) => list.some((item) => item.provider === provider && item.status === "active");
-        setState({ loaded: true, googleConnected: active("google_calendar"), fathomConnected: active("fathom") });
+        setState({ loaded: true, calendarConnected: CALENDAR_PROVIDERS.some(active), fathomConnected: active("fathom") });
       })
-      .catch(() => { if (live) setState({ loaded: true, googleConnected: false, fathomConnected: false }); });
+      .catch(() => { if (live) setState({ loaded: true, calendarConnected: false, fathomConnected: false }); });
     return () => { live = false; };
   }, [enabled]);
   return state;

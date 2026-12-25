@@ -253,7 +253,7 @@ export const PLATFORM_INTEGRATIONS: readonly PlatformIntegration[] = [
     key: "microsoft",
     name: "Microsoft 365",
     description: "Sends and reads Outlook mail through an app in your own Microsoft Entra directory. For work mailboxes, not personal Outlook.com ones.",
-    enables: ["Outlook email accounts", "Email campaigns and reply sync"],
+    enables: ["Outlook email accounts", "Email campaigns and reply sync", "Outlook calendars"],
     websiteUrl: "https://www.microsoft.com/microsoft-365",
     iconUrl: "/Integrations - Icon/microsoft.svg",
     // No guideUrl: the published docs site has no page for it (ours is docs/integrations/microsoft-365.mdx), so the steps carry it all.
@@ -269,6 +269,7 @@ export const PLATFORM_INTEGRATIONS: readonly PlatformIntegration[] = [
       },
       "Do not also grant Mail permissions under the app's API permissions in Entra: those cover every mailbox in your company.",
       "Save below, then add each mailbox under Email → Mailboxes. A new permission can take up to two hours to work.",
+      "For calendars too, follow the one-time setup on the Outlook Calendar card in Settings → Meetings & calls. It adds one read-only permission, used only for people who sign in there.",
     ],
     fields: [
       {

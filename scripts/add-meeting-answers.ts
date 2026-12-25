@@ -28,7 +28,7 @@ ALTER TABLE crm_meetings DROP CONSTRAINT IF EXISTS crm_meetings_answer_chk;
 ALTER TABLE crm_meetings ADD CONSTRAINT crm_meetings_answer_chk CHECK (answer IS NULL OR answer IN
   ('next_step', 'no_show', 'rescheduled', 'not_interested', 'not_now', 'undecided', 'will_install', 'app_installed'));
 ALTER TABLE crm_meetings DROP CONSTRAINT IF EXISTS crm_meetings_provider_chk;
-ALTER TABLE crm_meetings ADD CONSTRAINT crm_meetings_provider_chk CHECK (provider IN ('calcom', 'google_calendar', 'fathom'));
+ALTER TABLE crm_meetings ADD CONSTRAINT crm_meetings_provider_chk CHECK (provider IN ('calcom', 'google_calendar', 'outlook_calendar', 'fathom'));
 
 ALTER TABLE call_recordings ADD COLUMN IF NOT EXISTS review_state text NOT NULL DEFAULT 'none';
 ALTER TABLE call_recordings DROP CONSTRAINT IF EXISTS call_recordings_review_state_chk;

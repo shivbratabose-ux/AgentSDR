@@ -1,21 +1,21 @@
 import "server-only";
 
 /**
- * Each person's own Google Calendar / Fathom connection in an organization
+ * Each person's own calendar (Google, Outlook) / Fathom connection in an organization
  * (`member_connections`, docs/crm/meetings-integrations-plan.md). Credentials
  * are encrypted with the integration key and never leave the server. Every
  * query is scoped to the organization in scope, except
  * `activeConnectionsForJob`, which is how the platform job finds the
  * organizations to visit.
  */
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, ne } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { listOrgMembers } from "@/lib/auth/members";
 import { members, users } from "@/lib/auth/schema";
 import { decryptCredentialText, encryptCredentialText } from "@/lib/integrations/credential-crypto";
 import { currentOrganizationId, inOrg } from "@/lib/tenancy/scope";
 import { forgetGoogleClient, revokeGoogleToken } from "./google";
-import { connectionView, parseGoogleCredentials, type GoogleCredentials } from "./connectionRules";
+import { connectionView, parseGoogleCredentials, type GoogleCredentials, type OutlookCredentials } from "./connectionRules";
 import { deleteFathomWebhook } from "./fathom";
 import { parseFathomCredentials, type FathomCredentials } from "./fathomRules";
 import { internalDomainsFrom } from "./rules";
@@ -113,6 +113,64 @@ export async function saveGoogleConnection(input: {
   return created;
 }
 
+/**
+ * Saves the person's Outlook calendar connection, as saveGoogleConnection
+ * does Google's. Signing in with another account than before starts a new
+ * account in the same row: `accountSince` keeps the earlier one's events from
+ * being read as deleted.
+ */
+export async function saveOutlookConnection(input: { userId: string; accountEmail: string; credentials: OutlookCredentials }): Promise<MemberConnection> {
+  const existing = await getMemberConnection(input.userId, "outlook_calendar");
+  const now = new Date();
+  const credentials = encryptCredentialText(JSON.stringify(input.credentials));
+  const switched = Boolean(existing && existing.accountEmail !== input.accountEmail);
+  const values = {
+    accountEmail: input.accountEmail,
+    credentials,
+    status: "active" as const,
+    lastError: null,
+    syncState: { fullSyncAt: null, accountSince: switched ? now.toISOString() : existing?.syncState.accountSince ?? null },
+    updatedAt: now,
+  };
+  const [saved] = await db
+    .insert(memberConnections)
+    .values({ organizationId: currentOrganizationId(), userId: input.userId, provider: "outlook_calendar", connectedAt: now, ...values })
+    .onConflictDoUpdate({
+      target: [memberConnections.organizationId, memberConnections.userId, memberConnections.provider],
+      set: { ...values, ...(switched || existing?.status === "revoked" ? { connectedAt: now, lastSyncedAt: null } : {}) },
+    })
+    .returning();
+  return saved;
+}
+
+/** The connection's decrypted Outlook credentials (the same shape as Google's); null when they cannot be read. */
+export const outlookCredentialsOf: (connection: Pick<MemberConnection, "credentials">) => OutlookCredentials | null = googleCredentialsOf;
+
+/**
+ * Microsoft hands out a new refresh token with every use. Kept only while
+ * the row still holds the one it replaces; false when the person reconnected
+ * or disconnected meanwhile, and then this sync must stop.
+ */
+export async function replaceOutlookCredentials(connection: MemberConnection, credentials: OutlookCredentials): Promise<MemberConnection | null> {
+  const [updated] = await db
+    .update(memberConnections)
+    .set({ credentials: encryptCredentialText(JSON.stringify(credentials)) })
+    .where(and(
+      inOrg(memberConnections),
+      eq(memberConnections.id, connection.id),
+      eq(memberConnections.status, "active"),
+      eq(memberConnections.credentials, connection.credentials),
+    ))
+    .returning();
+  return updated ?? null;
+}
+
+/** Whether the row still holds the sign-in this sync started with. */
+export async function isSameSignIn(connection: MemberConnection): Promise<boolean> {
+  const current = await getConnectionById(connection.id);
+  return current?.status === "active" && current.credentials === connection.credentials;
+}
+
 /** The connection's decrypted Google credentials; null when they cannot be read. */
 export function googleCredentialsOf(connection: Pick<MemberConnection, "credentials">): GoogleCredentials | null {
   try {
@@ -196,7 +254,8 @@ export async function connectionForWebhook(connectionId: string): Promise<Member
 
 /**
  * The person disconnects their own connection: Google's grant is revoked
- * (Fathom's webhook deleted), best effort, the stored credentials are wiped,
+ * (Fathom's webhook deleted), best effort; Microsoft has no way to revoke one
+ * app's access, so there only our copy goes. The stored credentials are wiped,
  * and the row stays as `revoked` so its calendar events, recordings and the
  * meetings they made remain.
  */
@@ -222,7 +281,7 @@ export async function disconnectMemberConnection(userId: string, provider: Membe
       credentials: encryptCredentialText("{}"),
       status: "revoked",
       lastError: null,
-      syncState: {},
+      syncState: provider === "outlook_calendar" ? { accountSince: existing.syncState.accountSince ?? null } : {},
       updatedAt: new Date(),
     })
     .where(and(inOrg(memberConnections), eq(memberConnections.id, existing.id)));
@@ -233,7 +292,8 @@ export async function markConnectionError(connectionId: string, message: string)
   await db
     .update(memberConnections)
     .set({ status: "error", lastError: message.slice(0, 1000), updatedAt: new Date() })
-    .where(and(inOrg(memberConnections), eq(memberConnections.id, connectionId)));
+    // Never one the person disconnected while the sync was running.
+    .where(and(inOrg(memberConnections), eq(memberConnections.id, connectionId), ne(memberConnections.status, "revoked")));
 }
 
 /** A sync went through: its state is kept, and an earlier transient error is cleared. */

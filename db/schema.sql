@@ -1789,7 +1789,7 @@ CREATE TABLE public.crm_meetings (
     CONSTRAINT crm_meetings_outcome_at_chk CHECK (((outcome IS NULL) = (outcome_at IS NULL))),
     CONSTRAINT crm_meetings_outcome_chk CHECK (((outcome IS NULL) OR (outcome = ANY (ARRAY['showed'::text, 'no_show'::text])))),
     CONSTRAINT crm_meetings_outcome_source_chk CHECK (((outcome_source IS NULL) OR (outcome_source = ANY (ARRAY['person'::text, 'fathom'::text])))),
-    CONSTRAINT crm_meetings_provider_chk CHECK ((provider = ANY (ARRAY['calcom'::text, 'google_calendar'::text, 'fathom'::text]))),
+    CONSTRAINT crm_meetings_provider_chk CHECK ((provider = ANY (ARRAY['calcom'::text, 'google_calendar'::text, 'outlook_calendar'::text, 'fathom'::text]))),
     CONSTRAINT crm_meetings_status_chk CHECK ((status = ANY (ARRAY['booked'::text, 'cancelled'::text]))),
     CONSTRAINT crm_meetings_time_chk CHECK ((end_at >= start_at))
 );
@@ -2792,7 +2792,7 @@ CREATE TABLE public.member_connections (
     sync_state jsonb DEFAULT '{}'::jsonb NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT member_connections_provider_chk CHECK ((provider = ANY (ARRAY['google_calendar'::text, 'fathom'::text]))),
+    CONSTRAINT member_connections_provider_chk CHECK ((provider = ANY (ARRAY['google_calendar'::text, 'outlook_calendar'::text, 'fathom'::text]))),
     CONSTRAINT member_connections_status_chk CHECK ((status = ANY (ARRAY['active'::text, 'error'::text, 'revoked'::text])))
 );
 

@@ -39,7 +39,7 @@ import { requestRecordingNotes, wantsNotesAfterLink } from "./notes";
 import { linkRecordingToRecord, unlinkRecording } from "./recordings";
 import { emailDomain, isFreeMailDomain } from "./rules";
 import { calendarEvents, callRecordings } from "./schema";
-import type { MeetingLinkRequest, MeetingLogEntry } from "./types";
+import { isCalendarProvider, type MeetingLinkRequest, type MeetingLogEntry } from "./types";
 
 type EventRow = typeof calendarEvents.$inferSelect;
 type MeetingRow = typeof crmMeetings.$inferSelect;
@@ -109,9 +109,10 @@ async function detachEventGroup(group: EventRow[]): Promise<string[]> {
   for (const meeting of meetings) {
     const ownEvent = meeting.calendarEventId && ids.has(meeting.calendarEventId) ? meeting.calendarEventId : null;
     await withCrmTransaction(async (tx) => {
-      if (ownEvent && meeting.provider === "google_calendar" && meeting.status === "booked") {
+      if (ownEvent && isCalendarProvider(meeting.provider) && meeting.status === "booked") {
         // As if the event were cancelled: the meeting closes and the stage goes back like a cancellation.
         await applyCalendarEventToRecordInTransaction(tx, meeting.crmRecordId, {
+          provider: meeting.provider,
           calendarEventId: ownEvent,
           live: false,
           startAt: meeting.startAt,

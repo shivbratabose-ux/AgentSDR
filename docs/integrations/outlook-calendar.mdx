@@ -1,0 +1,49 @@
+---
+title: "Outlook Calendar"
+description: "Each person connects their own Outlook calendar, read-only, so meetings with leads reach the CRM by themselves."
+icon: "calendar"
+---
+
+Once connected, a meeting on your Outlook calendar with someone outside your team becomes a **meeting on that lead**, exactly as with [Google Calendar](/integrations/google-calendar): a new one moves the lead to **Meeting Booked**, a moved one is rescheduled and a cancelled or deleted one is cancelled.
+
+<Info>
+**What you need**
+
+- [Microsoft 365](/integrations/microsoft-365) connected in **Settings → Email → Connection**, and the one-time setup below. The mailbox part of that guide is only needed for email.
+- Each person: a work account in that Microsoft 365 organization. Personal Outlook.com accounts do not work.
+</Info>
+
+## Connect your calendar
+
+Open **Settings → Meetings & calls** and click **Connect my Outlook Calendar**. Sign in with your work account and allow AgentSDR to *read* your calendar. It never adds, changes or answers a meeting.
+
+The first sync starts at once. It reads your main calendar, from 180 days ago to 180 days ahead, and repeats every 5 minutes. Meetings further ahead appear as they come within 180 days. Other calendars in your account, and calendars shared with you, are not read.
+
+Meetings find their lead the way [Google Calendar's do](/integrations/google-calendar#how-meetings-find-their-lead).
+
+**Disconnect** deletes the access AgentSDR keeps. Meetings already on leads stay. Microsoft gives apps no way to withdraw their own permission; to remove that too, open [My Apps](https://myapps.microsoft.com), find AgentSDR and revoke its permissions.
+
+## Setup an admin does once
+
+In [entra.microsoft.com](https://entra.microsoft.com) → **App registrations** → the app made for [Microsoft 365](/integrations/microsoft-365):
+
+<Steps>
+  <Step title="Add the redirect address">
+    **Authentication → Add a platform → Web**, then `https://<your app>/api/integrations/outlook-calendar/callback`. Settings → Meetings & calls shows the exact one. It must be `https`, except on `localhost`.
+  </Step>
+  <Step title="Allow reading calendars">
+    **API permissions → Add a permission → Microsoft Graph → Delegated permissions → Calendars.Read**. Choose *Delegated*: it covers only the calendar of a person who signs in. *Application* would cover everyone in your company.
+  </Step>
+  <Step title="Approve it for everyone, if needed">
+    If your company does not let people approve apps themselves, click **Grant admin consent** on the same page.
+  </Step>
+</Steps>
+
+## Troubleshooting
+
+- **"Reconnect"** on your connection: Microsoft no longer accepts the sign-in, for example after a password change. Click **Reconnect**.
+- **Your company needs an admin to approve this app**: do the third step above.
+- **AADSTS50011** on Microsoft's page: the redirect address in Entra is not exactly the one shown in Settings.
+- **The app's client secret expired**: an admin saves a new one in **Settings → Email → Connection**. Nobody needs to reconnect.
+- The same recurring meeting on one person's Google calendar and another's Outlook calendar can show twice, because the two services number its dates differently.
+- Operators can pause the scheduled sync with `PAUSE_MEETING_SYNC=true`; **Sync now** still works.

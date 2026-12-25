@@ -1,11 +1,11 @@
 import "server-only";
 
 /**
- * Reads each connected Google Calendar into `calendar_events` and hands
- * every changed event to matching.ts (docs/crm/meetings-integrations-plan.md,
+ * Reads each connected calendar into `calendar_events` and hands every
+ * changed event to matching.ts (docs/crm/meetings-integrations-plan.md,
  * "Calendar sync").
  *
- * Per connection: `events.list` on `primary` with singleEvents and
+ * Outlook calendars are read by outlookSync.ts. Google, per connection: `events.list` on `primary` with singleEvents and
  * showDeleted. The first sync starts 180 days back and pages through to
  * Google's nextSyncToken; later syncs send only that token, so they get just
  * what changed. A 410 (token expired) drops the token and syncs in full
@@ -17,11 +17,9 @@ import "server-only";
  * "Sync now" and once after connecting. Each runs in
  * its connection's organization scope.
  */
-import { and, eq } from "drizzle-orm";
 import { google } from "googleapis";
-import { db } from "@/lib/db";
 import { isMigrationControlPaused } from "@/lib/migration/controls";
-import { currentOrganizationId, inOrg, runInOrganization } from "@/lib/tenancy/scope";
+import { runInOrganization } from "@/lib/tenancy/scope";
 import {
   activeConnectionsForJob,
   activeOrgConnections,
@@ -31,15 +29,14 @@ import {
   markConnectionSynced,
   noteConnectionSyncFailure,
   orgInternalDomains,
-  type MemberConnection,
 } from "./connections";
 import { googleClientForConnection, googleErrorStatus, isInvalidGrant } from "./google";
 import { runFathomReconciliation, type FathomJobSummary } from "./fathomSync";
-import { processCalendarEvent } from "./matching";
-import { attachRecordingsToEvent } from "./recordingEvents";
-import { isHistoricalEvent, parseGoogleEvent, type GoogleEventLike, type ParsedCalendarEvent } from "./rules";
-import { calendarEvents, type MemberConnectionSyncState } from "./schema";
-import type { MeetingSyncResponse } from "./types";
+import { applyCalendarEvent } from "./calendarEvents";
+import { syncOutlookConnection } from "./outlookSync";
+import { parseGoogleEvent, type GoogleEventLike } from "./rules";
+import type { MemberConnectionSyncState } from "./schema";
+import { CALENDAR_PROVIDERS, type CalendarProvider, type MeetingSyncResponse } from "./types";
 
 /** How far back the first sync reads: history shows on leads for reference. */
 export const INITIAL_SYNC_DAYS = 180;
@@ -51,7 +48,7 @@ const RECONNECT_MESSAGE = "Google access was revoked or has expired. Reconnect y
 export type ConnectionSyncResult = {
   connectionId: string;
   ok: boolean;
-  /** Events read from Google this run. */
+  /** Events read this run. */
   events: number;
   error?: string;
 };
@@ -61,43 +58,6 @@ const running = new Set<string>();
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-/** Stores one event; returns its row id, or null for a deletion of an event never stored. */
-async function upsertEvent(connection: MemberConnection, parsed: ParsedCalendarEvent): Promise<string | null> {
-  if (!parsed.startAt || !parsed.endAt) {
-    // A cancelled instance Google sends without its times: only an event we hold can be cancelled.
-    const [existing] = await db
-      .update(calendarEvents)
-      .set({ status: "cancelled", googleUpdatedAt: parsed.googleUpdatedAt, updatedAt: new Date() })
-      .where(and(inOrg(calendarEvents), eq(calendarEvents.connectionId, connection.id), eq(calendarEvents.googleEventId, parsed.googleEventId)))
-      .returning({ id: calendarEvents.id });
-    return existing?.id ?? null;
-  }
-  const values = {
-    icalUid: parsed.icalUid,
-    title: parsed.title,
-    startAt: parsed.startAt,
-    endAt: parsed.endAt,
-    allDay: parsed.allDay,
-    status: parsed.status,
-    organizerEmail: parsed.organizerEmail,
-    attendees: parsed.attendees,
-    externalEmails: parsed.externalEmails,
-    meetingUrl: parsed.meetingUrl,
-    htmlLink: parsed.htmlLink,
-    googleUpdatedAt: parsed.googleUpdatedAt,
-    historical: isHistoricalEvent(parsed.endAt, connection.connectedAt),
-  };
-  const [row] = await db
-    .insert(calendarEvents)
-    .values({ organizationId: currentOrganizationId(), connectionId: connection.id, googleEventId: parsed.googleEventId, ...values })
-    .onConflictDoUpdate({
-      target: [calendarEvents.connectionId, calendarEvents.googleEventId],
-      set: { ...values, updatedAt: new Date() },
-    })
-    .returning({ id: calendarEvents.id });
-  return row.id;
 }
 
 /** Syncs one connection of the organization in scope. Never throws: the result says how it went. */
@@ -165,14 +125,7 @@ async function syncGoogleConnectionOnce(connectionId: string, now: Date): Promis
         if (!parsed) continue;
         events++;
         try {
-          const eventId = await upsertEvent(connection, parsed);
-          if (eventId) {
-            await processCalendarEvent(eventId);
-            // A Fathom recording of this meeting that has no event yet (recordingEvents.ts): the log shows it once.
-            await attachRecordingsToEvent(eventId).catch((error) => {
-              console.warn(`[meetings] event ${eventId}: recordings not linked: ${errorMessage(error)}`);
-            });
-          }
+          await applyCalendarEvent(connection, parsed);
         } catch (error) {
           // One event that cannot be applied must not hold up the calendar.
           failedEvents++;
@@ -207,12 +160,18 @@ async function syncGoogleConnectionOnce(connectionId: string, now: Date): Promis
   }
 }
 
-/** "Sync now": every active Google Calendar connection of the organization in scope. */
+/** Syncs one calendar connection of the organization in scope, whichever service it is on. */
+export function syncCalendarConnection(provider: CalendarProvider, connectionId: string): Promise<ConnectionSyncResult> {
+  return provider === "outlook_calendar" ? syncOutlookConnection(connectionId) : syncGoogleConnection(connectionId);
+}
+
+/** "Sync now": every active calendar connection of the organization in scope. */
 export async function syncOrganizationCalendars(): Promise<MeetingSyncResponse> {
-  const connections = await activeOrgConnections("google_calendar");
+  const connections = (await Promise.all(CALENDAR_PROVIDERS.map(async (provider) =>
+    (await activeOrgConnections(provider)).map(({ id }) => ({ id, provider }))))).flat();
   const summary: MeetingSyncResponse = { connections: connections.length, synced: 0, failed: 0, events: 0, recordings: 0 };
   for (const connection of connections) {
-    const result = await syncGoogleConnection(connection.id);
+    const result = await syncCalendarConnection(connection.provider, connection.id);
     summary.events += result.events;
     if (result.ok) summary.synced++;
     else summary.failed++;
@@ -223,18 +182,19 @@ export async function syncOrganizationCalendars(): Promise<MeetingSyncResponse> 
 export type MeetingSyncJobSummary = MeetingSyncResponse & { organizations: number; paused: boolean; fathom?: FathomJobSummary };
 
 /**
- * The platform job `meeting-sync`: every active Google Calendar connection
+ * The platform job `meeting-sync`: every active calendar connection
  * in every organization, each in its own organization's scope.
  */
 export async function runMeetingSync(): Promise<MeetingSyncJobSummary> {
   const summary: MeetingSyncJobSummary = { organizations: 0, connections: 0, synced: 0, failed: 0, events: 0, recordings: 0, paused: false };
   if (isMigrationControlPaused("meetingSync")) return { ...summary, paused: true };
-  const connections = await activeConnectionsForJob("google_calendar");
+  const connections = (await Promise.all(CALENDAR_PROVIDERS.map(async (provider) =>
+    (await activeConnectionsForJob(provider)).map((connection) => ({ ...connection, provider }))))).flat();
   summary.connections = connections.length;
   summary.organizations = new Set(connections.map((connection) => connection.organizationId)).size;
   for (const connection of connections) {
     try {
-      const result = await runInOrganization(connection.organizationId, () => syncGoogleConnection(connection.id));
+      const result = await runInOrganization(connection.organizationId, () => syncCalendarConnection(connection.provider, connection.id));
       summary.events += result.events;
       if (result.ok) summary.synced++;
       else summary.failed++;

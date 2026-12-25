@@ -6,6 +6,8 @@ import type { MemberConnectionProvider, MemberConnectionStatus, MemberConnection
 
 /** What a Google Calendar connection keeps, encrypted. */
 export type GoogleCredentials = { refreshToken: string; scope: string | null };
+/** An Outlook calendar connection keeps the same. */
+export type OutlookCredentials = GoogleCredentials;
 
 export function parseGoogleCredentials(text: string): GoogleCredentials | null {
   try {

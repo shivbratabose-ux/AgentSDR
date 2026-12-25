@@ -7,16 +7,16 @@ import { isMeetingAnswer, meetingAnswerLabel, type MeetingAnswer } from "@/lib/c
 import { cn } from "@/utils/cn";
 import { SOURCE_LABELS, type MeetingSource } from "./meetingView";
 
-const GOOGLE_LOGO = "/Integrations - Icon/google.svg";
+const CALENDAR_LOGO = { google_calendar: "/Integrations - Icon/google.svg", outlook_calendar: "/Integrations - Icon/microsoft.svg" };
 
-/** Where a meeting came from: Google's mark for a calendar meeting, a calendar for Cal.com, a record mark for a Fathom recording with no calendar event. */
+/** Where a meeting came from: Google's or Microsoft's mark for a calendar meeting, a calendar for Cal.com, a record mark for a Fathom recording with no calendar event. */
 export function MeetingSourceIcon({ provider, className }: { provider: MeetingSource; className?: string }) {
   const label = `From ${SOURCE_LABELS[provider]}`;
   return (
     <span title={label} className={cn("inline-flex size-5 shrink-0 items-center justify-center rounded-md bg-bg-white-0 ring-1 ring-inset ring-stroke-soft-200", className)}>
-      {provider === "google_calendar"
+      {provider === "google_calendar" || provider === "outlook_calendar"
         // eslint-disable-next-line @next/next/no-img-element -- a static brand asset from public/
-        ? <img src={GOOGLE_LOGO} alt={label} className="size-3" />
+        ? <img src={CALENDAR_LOGO[provider]} alt={label} className="size-3" />
         : provider === "fathom"
           ? <RiRecordCircleLine className="size-3 text-text-sub-600" aria-label={label} />
           : <RiCalendarLine className="size-3 text-text-sub-600" aria-label={label} />}
@@ -54,7 +54,7 @@ export function MeetingOutcomeChip({ outcome, answer = null, cancelled = false, 
 
 /**
  * The meeting's own links: Join (the video link), Open in Calendar (the
- * Google event) and Recording (Fathom). `iconOnly` for tight rows; the
+ * event) and Recording (Fathom). `iconOnly` for tight rows; the
  * labels stay in `title` and `aria-label`.
  */
 export function MeetingLinks({ meetingUrl, calendarUrl, recordingUrl, join = true, iconOnly = false, className }: {
@@ -69,7 +69,7 @@ export function MeetingLinks({ meetingUrl, calendarUrl, recordingUrl, join = tru
   const links = [
     join && meetingUrl ? { href: meetingUrl, label: "Join", title: "Join the meeting", icon: RiVideoOnLine, primary: true } : null,
     recordingUrl ? { href: recordingUrl, label: "Recording", title: "Open the recording", icon: RiPlayCircleLine, primary: false } : null,
-    calendarUrl ? { href: calendarUrl, label: "Calendar", title: "Open in Google Calendar", icon: RiExternalLinkLine, primary: false } : null,
+    calendarUrl ? { href: calendarUrl, label: "Calendar", title: "Open in the calendar", icon: RiExternalLinkLine, primary: false } : null,
   ].filter((link): link is NonNullable<typeof link> => link !== null);
   if (!links.length) return null;
   return (

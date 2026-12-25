@@ -1,8 +1,8 @@
 /**
- * Signing in to Microsoft Graph as an organization's own Entra app
- * (application permissions, client secret). Mail uses it
- * (src/lib/outreach/graphMail.ts), and so does the check made when the
- * credentials are saved.
+ * Signing in to Microsoft Graph through an organization's own Entra app:
+ * as the app itself (mail, src/lib/outreach/graphMail.ts, and the check made
+ * when the credentials are saved), or for a person who signed in to it
+ * (their calendar, src/lib/meetings/outlook.ts).
  */
 import type { PlatformCredentials } from "./catalog";
 
@@ -38,27 +38,60 @@ export function explainSignInError(description: string): string | null {
 
 export type GraphToken = { value: string; expires: number };
 
-/** Signs the app in. Throws a GraphError: sign_in_failed when Microsoft refuses, sign_in_unavailable when it may work later. */
-export async function requestGraphToken(credentials: PlatformCredentials["microsoft"]): Promise<GraphToken> {
+type TokenBody = {
+  access_token?: string;
+  expires_in?: number;
+  refresh_token?: string;
+  scope?: string;
+  id_token?: string;
+  error?: string;
+  error_description?: string;
+};
+
+/**
+ * One call to the directory's token endpoint as the organization's app.
+ * Throws a GraphError: sign_in_failed (<Microsoft's error>) when Microsoft
+ * refuses, sign_in_unavailable when it may work later.
+ */
+async function requestToken(credentials: PlatformCredentials["microsoft"], grant: Record<string, string>): Promise<TokenBody & { access_token: string }> {
   const response = await fetch(`https://login.microsoftonline.com/${normalizeTenantId(credentials.tenantId)}/oauth2/v2.0/token`, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      grant_type: "client_credentials",
-      client_id: credentials.clientId,
-      client_secret: credentials.clientSecret,
-      scope: "https://graph.microsoft.com/.default",
-    }).toString(),
+    body: new URLSearchParams({ client_id: credentials.clientId, client_secret: credentials.clientSecret, ...grant }).toString(),
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
-  const body = (await response.json().catch(() => null)) as
-    | { access_token?: string; expires_in?: number; error?: string; error_description?: string }
-    | null;
+  const body = (await response.json().catch(() => null)) as TokenBody | null;
   if (!response.ok || !body?.access_token) {
     const description = body?.error_description?.split(/\r?\n/)[0] ?? `Microsoft sign-in answered ${response.status}`;
     const temporary = response.ok || response.status >= 500 || response.status === 408 || response.status === 429 || body?.error === "temporarily_unavailable";
     throw new GraphError(response.status, `${temporary ? "sign_in_unavailable" : "sign_in_failed"} (${body?.error ?? response.status})`, explainSignInError(description) ?? description);
   }
+  return { ...body, access_token: body.access_token };
+}
+
+/** Signs the app itself in (application permissions). */
+export async function requestGraphToken(credentials: PlatformCredentials["microsoft"]): Promise<GraphToken> {
+  const body = await requestToken(credentials, { grant_type: "client_credentials", scope: "https://graph.microsoft.com/.default" });
   // Renewed a little early, so a token never expires mid-request.
   return { value: body.access_token, expires: Date.now() + ((body.expires_in ?? 3600) - 300) * 1000 };
+}
+
+/** A person's own access through the app (delegated permissions). */
+export type PersonToken = { accessToken: string; refreshToken: string | null; scope: string | null; idToken: string | null };
+
+/** For a person who signed in: the code they came back with, or the refresh token kept since. */
+export async function requestPersonToken(
+  credentials: PlatformCredentials["microsoft"],
+  grant: { code: string; redirectUri: string } | { refreshToken: string },
+  scope: string,
+): Promise<PersonToken> {
+  const body = await requestToken(credentials, "code" in grant
+    ? { grant_type: "authorization_code", code: grant.code, redirect_uri: grant.redirectUri, scope }
+    : { grant_type: "refresh_token", refresh_token: grant.refreshToken, scope });
+  return { accessToken: body.access_token, refreshToken: body.refresh_token ?? null, scope: body.scope ?? null, idToken: body.id_token ?? null };
+}
+
+/** The person has to sign in again: their access was revoked or expired, or Microsoft wants to see them. */
+export function needsPersonSignIn(error: unknown): boolean {
+  return error instanceof GraphError && /^sign_in_failed \((invalid_grant|interaction_required|login_required|consent_required)\)$/.test(error.code);
 }

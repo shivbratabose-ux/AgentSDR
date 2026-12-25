@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { RiCalendarLine, RiCheckLine, RiFileCopyLine, RiRefreshLine, RiVideoChatLine } from "@remixicon/react";
 
@@ -11,17 +11,21 @@ import { Frame, FrameHeader, FramePanel } from "@/components/analytics/kit/Frame
 import { useDialogs } from "@/components/DialogProvider";
 import { Callout, Field } from "@/components/settings/SettingsKit";
 import {
+  CALENDAR_PROVIDER_LABEL,
   GOOGLE_CONNECT_ERROR_MESSAGES,
+  OUTLOOK_CONNECT_ERROR_MESSAGES,
+  type CalendarProvider,
   type FathomConnectResponse,
-  type GoogleConnectErrorCode,
   type MeetingConnectionsResponse,
   type MeetingSyncResponse,
   type MemberConnectionProvider,
   type MemberConnectionView,
 } from "@/lib/meetings/types";
 
-const PROVIDER_LABEL: Record<MemberConnectionProvider, string> = { google_calendar: "Google Calendar", fathom: "Fathom" };
-const GOOGLE_LOGO = "/Integrations - Icon/google.svg";
+const PROVIDER_LABEL: Record<MemberConnectionProvider, string> = { ...CALENDAR_PROVIDER_LABEL, fathom: "Fathom" };
+const CALENDAR_LOGO: Record<CalendarProvider, string> = { google_calendar: "/Integrations - Icon/google.svg", outlook_calendar: "/Integrations - Icon/microsoft.svg" };
+const CALENDAR_API: Record<CalendarProvider, string> = { google_calendar: "/api/integrations/google-calendar", outlook_calendar: "/api/integrations/outlook-calendar" };
+const CONNECT_ERROR_MESSAGES: Record<string, string> = { ...GOOGLE_CONNECT_ERROR_MESSAGES, ...OUTLOOK_CONNECT_ERROR_MESSAGES };
 const LOCAL_REDIRECT = "http://localhost:3001/api/integrations/google-calendar/callback";
 
 async function readError(res: Response, fallback: string): Promise<string> {
@@ -84,8 +88,74 @@ function CopyLine({ value }: { value: string }) {
   );
 }
 
+/** One calendar service: my connection to it, or how to get one. */
+function CalendarCard({ provider, mine, setup, footer, busy, onDisconnect }: {
+  provider: CalendarProvider;
+  mine: MemberConnectionView | undefined;
+  /** What an admin must do first; null when anyone can connect. */
+  setup: React.ReactNode;
+  footer: React.ReactNode;
+  busy: boolean;
+  onDisconnect: () => void;
+}) {
+  const label = CALENDAR_PROVIDER_LABEL[provider];
+  const connect = () => {
+    // A full-page navigation: the route redirects to the sign-in page, not a Next.js page.
+    window.location.href = `${CALENDAR_API[provider]}/connect`;
+  };
+  return (
+    <Frame>
+      <FramePanel className="flex flex-col gap-4">
+        <div className="flex items-start gap-3">
+          <Logo>
+            {/* eslint-disable-next-line @next/next/no-img-element -- a static brand asset from public/ */}
+            <img src={CALENDAR_LOGO[provider]} alt="" className="size-full object-contain" />
+          </Logo>
+          <div className="min-w-0 flex-1">
+            <h2 className="text-label-md text-text-strong-950">{label}</h2>
+            <p className="mt-0.5 text-paragraph-sm text-text-sub-600">
+              Read-only. Meetings with people outside your team become meetings on the lead; cancelled ones are cancelled.
+            </p>
+          </div>
+        </div>
+
+        {mine && (
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <StatusBadge connection={mine} />
+                <span className="truncate text-label-sm text-text-strong-950">{mine.accountEmail ?? mine.userEmail}</span>
+              </div>
+              <p className="text-paragraph-xs text-text-sub-600">Last synced {relativeTime(mine.lastSyncedAt)}</p>
+              {mine.lastError && <p className="text-paragraph-xs text-error-base">{mine.lastError}</p>}
+            </div>
+            <div className="flex shrink-0 flex-wrap gap-2">
+              {!setup && (
+                <Button.Root variant={mine.status === "error" ? "primary" : "neutral"} mode={mine.status === "error" ? "filled" : "stroke"} size="small" onClick={connect}>
+                  Reconnect
+                </Button.Root>
+              )}
+              <Button.Root variant="error" mode="stroke" size="small" disabled={busy} onClick={onDisconnect}>
+                Disconnect
+              </Button.Root>
+            </div>
+          </div>
+        )}
+        {setup || (!mine && (
+          <div>
+            <Button.Root variant="primary" mode="filled" size="small" onClick={connect}>
+              <RiCalendarLine className="size-4" aria-hidden="true" />
+              Connect my {label}
+            </Button.Root>
+          </div>
+        ))}
+        {footer}
+      </FramePanel>
+    </Frame>
+  );
+}
+
 export default function MeetingsSettings() {
-  const router = useRouter();
   const dialogs = useDialogs();
   const [data, setData] = useState<MeetingConnectionsResponse | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -110,30 +180,22 @@ export default function MeetingsSettings() {
     void load();
   }, [load]);
 
-  // The Google callback comes back with ?connected=google or ?error=<code>.
+  // A calendar's callback comes back with ?connected=google|outlook or ?error=<code>.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const connected = params.get("connected");
     const error = params.get("error");
     if (!connected && !error) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reads the OAuth callback result once, then clears the URL
-    if (connected === "google") setNotice({ tone: "success", text: "Google Calendar connected. Your meetings sync on the next run, or press Sync now." });
-    else if (error) {
-      const message = GOOGLE_CONNECT_ERROR_MESSAGES[error as GoogleConnectErrorCode];
-      setNotice({ tone: "error", text: message ?? "Google Calendar could not be connected. Try again." });
-    }
-    router.replace("/settings/meetings");
-  }, [router]);
+    if (connected) setNotice({ tone: "success", text: `${CALENDAR_PROVIDER_LABEL[connected === "outlook" ? "outlook_calendar" : "google_calendar"]} connected. Your meetings sync on the next run, or press Sync now.` });
+    else if (error) setNotice({ tone: "error", text: CONNECT_ERROR_MESSAGES[error] ?? "The calendar could not be connected. Try again." });
+    // Not router.replace: that opens Settings anew as a dialog over this page, without the notice.
+    window.history.replaceState(window.history.state, "", "/settings/meetings");
+  }, []);
 
-  function connectGoogle() {
-    // A full-page navigation: the route redirects to Google, not a Next.js page.
-    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-    window.location.href = "/api/integrations/google-calendar/connect";
-  }
-
-  async function disconnectGoogle() {
+  async function disconnectCalendar(provider: CalendarProvider) {
     const confirmed = await dialogs.confirm({
-      title: "Disconnect Google Calendar?",
+      title: `Disconnect ${CALENDAR_PROVIDER_LABEL[provider]}?`,
       description: "Your meetings stop reaching the CRM until you connect again. Meetings already on leads stay.",
       confirmLabel: "Disconnect",
       variant: "error",
@@ -141,7 +203,7 @@ export default function MeetingsSettings() {
     if (!confirmed) return;
     setBusy("disconnect");
     try {
-      const res = await fetch("/api/integrations/google-calendar/disconnect", { method: "POST" });
+      const res = await fetch(`${CALENDAR_API[provider]}/disconnect`, { method: "POST" });
       if (!res.ok) throw new Error(await readError(res, "Could not disconnect."));
       setNotice(null);
       await load();
@@ -226,7 +288,8 @@ export default function MeetingsSettings() {
   }
 
   const redirectUri = data.googleRedirectUri ?? "https://<your app>/api/integrations/google-calendar/callback";
-  const myGoogle = data.connections.find((c) => c.provider === "google_calendar" && c.mine && c.status !== "revoked");
+  const outlookRedirectUri = data.outlookRedirectUri ?? "https://<your app>/api/integrations/outlook-calendar/callback";
+  const myCalendar = (provider: CalendarProvider) => data.connections.find((c) => c.provider === provider && c.mine && c.status !== "revoked");
   const myFathom = data.connections.find((c) => c.provider === "fathom" && c.mine && c.status !== "revoked");
   const syncing = busy === "sync";
 
@@ -235,70 +298,54 @@ export default function MeetingsSettings() {
       {loadError && <Callout tone="error">{loadError}</Callout>}
       {notice && <Callout tone={notice.tone}>{notice.text}</Callout>}
 
-      <Frame>
-        <FramePanel className="flex flex-col gap-4">
-          <div className="flex items-start gap-3">
-            <Logo>
-              {/* eslint-disable-next-line @next/next/no-img-element -- a static brand asset from public/ */}
-              <img src={GOOGLE_LOGO} alt="" className="size-full object-contain" />
-            </Logo>
-            <div className="min-w-0 flex-1">
-              <h2 className="text-label-md text-text-strong-950">Google Calendar</h2>
-              <p className="mt-0.5 text-paragraph-sm text-text-sub-600">
-                Read-only. Meetings with people outside your team become meetings on the lead; cancelled ones are cancelled.
-              </p>
-            </div>
-          </div>
+      <CalendarCard
+        provider="google_calendar"
+        mine={myCalendar("google_calendar")}
+        busy={busy === "disconnect"}
+        onDisconnect={() => void disconnectCalendar("google_calendar")}
+        setup={data.googleConfigured ? null : (
+          <Callout tone="warning" title="One-time setup (an admin does this)">
+            <ol className="mt-1 list-decimal space-y-1 pl-4">
+              <li>In the Google Cloud project of the app&apos;s OAuth client, enable the Google Calendar API.</li>
+              <li>
+                OAuth consent screen: add the scope <code className="break-all">https://www.googleapis.com/auth/calendar.readonly</code>.
+              </li>
+              <li>Set the publishing status to In production. In Testing, Google ends access after 7 days; an unverified app shows a warning and is capped at 100 users.</li>
+              <li>
+                Add the redirect URI <CopyLine value={redirectUri} /> and <CopyLine value={LOCAL_REDIRECT} /> for local development.
+              </li>
+              <li>Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET where the app runs.</li>
+            </ol>
+          </Callout>
+        )}
+        footer={data.googleConfigured && (
+          <p className="text-paragraph-xs text-text-soft-400">
+            Admins: the redirect URI registered in Google is <CopyLine value={redirectUri} />
+          </p>
+        )}
+      />
 
-          {!data.googleConfigured ? (
-            <Callout tone="warning" title="One-time setup (an admin does this)">
-              <ol className="mt-1 list-decimal space-y-1 pl-4">
-                <li>In the Google Cloud project of the app&apos;s OAuth client, enable the Google Calendar API.</li>
-                <li>
-                  OAuth consent screen: add the scope <code className="break-all">https://www.googleapis.com/auth/calendar.readonly</code>.
-                </li>
-                <li>Set the publishing status to In production. In Testing, Google ends access after 7 days; an unverified app shows a warning and is capped at 100 users.</li>
-                <li>
-                  Add the redirect URI <CopyLine value={redirectUri} /> and <CopyLine value={LOCAL_REDIRECT} /> for local development.
-                </li>
-                <li>Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET where the app runs.</li>
-              </ol>
-            </Callout>
-          ) : myGoogle ? (
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="min-w-0 space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <StatusBadge connection={myGoogle} />
-                  <span className="truncate text-label-sm text-text-strong-950">{myGoogle.accountEmail ?? myGoogle.userEmail}</span>
-                </div>
-                <p className="text-paragraph-xs text-text-sub-600">Last synced {relativeTime(myGoogle.lastSyncedAt)}</p>
-                {myGoogle.status === "error" && myGoogle.lastError && <p className="text-paragraph-xs text-error-base">{myGoogle.lastError}</p>}
-              </div>
-              <div className="flex shrink-0 flex-wrap gap-2">
-                <Button.Root variant={myGoogle.status === "error" ? "primary" : "neutral"} mode={myGoogle.status === "error" ? "filled" : "stroke"} size="small" onClick={connectGoogle}>
-                  Reconnect
-                </Button.Root>
-                <Button.Root variant="error" mode="stroke" size="small" disabled={busy === "disconnect"} onClick={() => void disconnectGoogle()}>
-                  Disconnect
-                </Button.Root>
-              </div>
-            </div>
-          ) : (
-            <div>
-              <Button.Root variant="primary" mode="filled" size="small" onClick={connectGoogle}>
-                <RiCalendarLine className="size-4" aria-hidden="true" />
-                Connect my Google Calendar
-              </Button.Root>
-            </div>
-          )}
-
-          {data.googleConfigured && (
-            <p className="text-paragraph-xs text-text-soft-400">
-              Admins: the redirect URI registered in Google is <CopyLine value={redirectUri} />
-            </p>
-          )}
-        </FramePanel>
-      </Frame>
+      <CalendarCard
+        provider="outlook_calendar"
+        mine={myCalendar("outlook_calendar")}
+        busy={busy === "disconnect"}
+        onDisconnect={() => void disconnectCalendar("outlook_calendar")}
+        setup={data.outlookConfigured ? null : (
+          <Callout tone="warning" title="Microsoft 365 is not connected yet">
+            An admin connects it in <Link href="/settings/email-connection" className="underline underline-offset-2">Settings → Email → Connection</Link>. Then each person can connect their own calendar here.
+          </Callout>
+        )}
+        footer={
+          <details className="text-paragraph-xs text-text-sub-600">
+            <summary className="cursor-pointer">One-time setup (a Microsoft 365 admin does this)</summary>
+            <ol className="mt-2 list-decimal space-y-1 pl-4">
+              <li>In entra.microsoft.com, open App registrations → AgentSDR → Authentication. Add the platform Web with the redirect URI <CopyLine value={outlookRedirectUri} /></li>
+              <li>Open API permissions → Add a permission → Microsoft Graph → Delegated permissions, and add Calendars.Read. Delegated, not Application: it reads only the calendar of a person who signs in.</li>
+              <li>If your company does not let people approve apps themselves, click Grant admin consent.</li>
+            </ol>
+          </details>
+        }
+      />
 
       <Frame>
         <FramePanel className="flex flex-col gap-4">

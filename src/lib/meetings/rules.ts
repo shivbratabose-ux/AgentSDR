@@ -1,10 +1,11 @@
 /**
- * The decisions behind Google Calendar meetings (docs/crm/meetings-integrations-plan.md),
+ * The decisions behind calendar meetings (docs/crm/meetings-integrations-plan.md),
  * kept pure so they can be tested: who is outside the team, what a Google
  * event says, which person it belongs to, and what it does to the lead's
- * meetings. Import-free apart from types.
+ * meetings. Outlook's events are read by outlookRules.ts into the same shape.
  */
 import type { CalendarEventAttendee, CalendarEventStatus } from "./schema";
+import { isCalendarProvider } from "./types";
 
 // --- emails and domains ----------------------------------------------------------
 
@@ -138,7 +139,7 @@ function parseTime(value: { dateTime?: string | null; date?: string | null } | n
   return { at: null, allDay: false };
 }
 
-const URL_IN_TEXT = /https?:\/\/[^\s<>"']+/i;
+export const URL_IN_TEXT = /https?:\/\/[^\s<>"']+/i;
 
 /** The call link: Meet's hangoutLink, else the conference's video entry point, else a URL in the location. */
 export function meetingUrlOf(event: GoogleEventLike): string | null {
@@ -232,7 +233,7 @@ export const SAME_MEETING_WINDOW_MS = 30 * 60 * 1000;
 
 export type LeadMeetingRow = {
   id: string;
-  provider: "calcom" | "google_calendar" | "fathom";
+  provider: "calcom" | "google_calendar" | "outlook_calendar" | "fathom";
   calendarEventId: string | null;
   status: "booked" | "cancelled";
   startAt: Date;
@@ -282,7 +283,7 @@ export function calendarEventDecision(
     return { action: "update", meetingId: linked.id, startChanged: linked.startAt.getTime() !== event.startAt.getTime() };
   }
   const calcom = meetings
-    .filter((meeting) => meeting.provider !== "google_calendar" && meeting.calendarEventId === null)
+    .filter((meeting) => !isCalendarProvider(meeting.provider) && meeting.calendarEventId === null)
     .filter((meeting) => Math.abs(meeting.startAt.getTime() - event.startAt.getTime()) <= SAME_MEETING_WINDOW_MS)
     .sort((a, b) => Number(b.status === "booked") - Number(a.status === "booked"))[0];
   if (calcom) return { action: "link", meetingId: calcom.id };

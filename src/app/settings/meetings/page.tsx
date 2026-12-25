@@ -8,7 +8,7 @@ export default function MeetingsSettingsPage() {
   return (
     <SettingsPage
       title="Meetings & calls"
-      description="Connect your Google Calendar and Fathom so meetings and recorded calls reach the CRM by themselves. Each person connects their own."
+      description="Connect your Google or Outlook calendar and Fathom so meetings and recorded calls reach the CRM by themselves. Each person connects their own."
     >
       <MeetingsSettings />
     </SettingsPage>

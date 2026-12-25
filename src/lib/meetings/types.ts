@@ -4,7 +4,16 @@
  * and import-free.
  */
 
-export type MemberConnectionProvider = "google_calendar" | "fathom";
+/** The calendars a person can connect; also the `provider` of a CRM meeting read from one. */
+export const CALENDAR_PROVIDERS = ["google_calendar", "outlook_calendar"] as const;
+export type CalendarProvider = (typeof CALENDAR_PROVIDERS)[number];
+export const CALENDAR_PROVIDER_LABEL = { google_calendar: "Google Calendar", outlook_calendar: "Outlook Calendar" } as const satisfies Record<CalendarProvider, string>;
+
+export function isCalendarProvider(value: unknown): value is CalendarProvider {
+  return (CALENDAR_PROVIDERS as readonly unknown[]).includes(value);
+}
+
+export type MemberConnectionProvider = CalendarProvider | "fathom";
 export type MemberConnectionStatus = "active" | "error" | "revoked";
 
 /** One person's connection, as Settings → Meetings & calls lists it. Never carries credentials. */
@@ -15,7 +24,7 @@ export type MemberConnectionView = {
   /** The member's display name (name, else email). */
   userName: string;
   userEmail: string;
-  /** The Google / Fathom account it reads, when known. */
+  /** The Google / Microsoft / Fathom account it reads, when known. */
   accountEmail: string | null;
   status: MemberConnectionStatus;
   lastError: string | null;
@@ -31,6 +40,10 @@ export type MeetingConnectionsResponse = {
   googleConfigured: boolean;
   /** The redirect URI to register in the Google OAuth client; null without a public app URL. */
   googleRedirectUri: string | null;
+  /** The organization's Microsoft 365 app is saved (Settings → Email → Connection). */
+  outlookConfigured: boolean;
+  /** The redirect URI to register in that app; null without a public app URL. */
+  outlookRedirectUri: string | null;
   /** Fathom connections are accepted. */
   fathomAvailable: boolean;
   /**
@@ -98,7 +111,7 @@ export type EarlierMeetingView = {
   title: string | null;
   startAt: string;
   endAt: string;
-  /** The Google Calendar event (htmlLink). */
+  /** The event in Google Calendar or Outlook. */
   calendarUrl: string | null;
   meetingUrl: string | null;
   /** Who was on it from outside the team. */
@@ -139,6 +152,20 @@ export type UnmatchedMeetingView = {
   connectionUserName: string;
   externalAttendees: UnmatchedMeetingAttendee[];
 };
+
+/** Where the Microsoft callback sends the person back to: `?connected=outlook` or `?error=outlook_<code>`. */
+export const OUTLOOK_CONNECT_ERROR_MESSAGES = {
+  outlook_access_denied: "Microsoft sign-in was cancelled, so nothing was connected.",
+  outlook_admin_approval: "Your company asks an admin to approve this. Ask your Microsoft 365 admin to grant the AgentSDR app Calendars.Read, then connect again.",
+  outlook_invalid_state: "That sign-in link expired or was opened in another browser. Try Connect again.",
+  outlook_not_configured: "Microsoft 365 isn't connected for your organization yet.",
+  outlook_exchange_failed: "Microsoft didn't accept the sign-in. Try Connect again.",
+  outlook_app_secret: "Microsoft rejected your organization's app. Ask an admin to check its secret in Settings → Email → Connection.",
+  outlook_no_refresh_token: "Microsoft didn't allow AgentSDR to keep reading the calendar. Try Connect again.",
+  outlook_calendar_scope_missing: "Calendar access wasn't granted. Connect again and accept it.",
+  outlook_no_calendar: "That Microsoft account has no calendar AgentSDR can open. Use your work account.",
+} as const;
+export type OutlookConnectErrorCode = keyof typeof OUTLOOK_CONNECT_ERROR_MESSAGES;
 
 /** Where the Google callback sends the person back to: `?connected=google` or `?error=<code>`. */
 export type GoogleConnectErrorCode =
@@ -208,7 +235,7 @@ export type MeetingNotes = {
 export const MEETING_LOG_TABS = ["upcoming", "needs_answer", "past", "unlinked"] as const;
 export type MeetingLogTab = (typeof MEETING_LOG_TABS)[number];
 
-export type MeetingLogSource = "google_calendar" | "calcom" | "fathom";
+export type MeetingLogSource = CalendarProvider | "calcom" | "fathom";
 
 export type MeetingLogAttendee = { email: string; name: string | null; external: boolean };
 

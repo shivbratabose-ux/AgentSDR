@@ -1,5 +1,5 @@
 /**
- * The `state` of the Google Calendar OAuth flow: who started it (organization,
+ * The `state` of the calendar OAuth flows (Google, Microsoft): who started it (organization,
  * user), a nonce that must equal the httpOnly cookie set on the same browser,
  * and an expiry — HMAC-SHA256-signed so the callback can trust it. Pure apart
  * from node:crypto; the secret is passed in (BETTER_AUTH_SECRET in the routes).
@@ -20,23 +20,27 @@ export type OAuthStatePayload = {
 /** How long a started sign-in may take. */
 export const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
 export const OAUTH_NONCE_COOKIE = "asdr_gcal_nonce";
+export const OUTLOOK_NONCE_COOKIE = "asdr_outlook_nonce";
+/** Which sign-in a state belongs to: part of its signature, so one is never taken for the other. */
+export type OAuthStatePurpose = "google-calendar" | "outlook-calendar";
 
 export function newOAuthNonce(): string {
   return randomBytes(18).toString("base64url");
 }
 
-function sign(body: string, secret: string): string {
-  return createHmac("sha256", `agentsdr:google-calendar-state:${secret}`).update(body).digest("base64url");
+function sign(body: string, secret: string, purpose: OAuthStatePurpose): string {
+  return createHmac("sha256", `agentsdr:${purpose}-state:${secret}`).update(body).digest("base64url");
 }
 
 export function signOAuthState(
   input: { organizationId: string; userId: string; nonce: string },
   secret: string,
   now: Date = new Date(),
+  purpose: OAuthStatePurpose = "google-calendar",
 ): string {
   const payload: OAuthStatePayload = { o: input.organizationId, u: input.userId, n: input.nonce, e: now.getTime() + OAUTH_STATE_TTL_MS };
   const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
-  return `${body}.${sign(body, secret)}`;
+  return `${body}.${sign(body, secret, purpose)}`;
 }
 
 /**
@@ -46,12 +50,12 @@ export function signOAuthState(
  */
 export function verifyOAuthState(
   state: string | null | undefined,
-  input: { secret: string; cookieNonce: string | null | undefined; organizationId: string; userId: string; now?: Date },
+  input: { secret: string; cookieNonce: string | null | undefined; organizationId: string; userId: string; now?: Date; purpose?: OAuthStatePurpose },
 ): OAuthStatePayload | null {
   if (!state || !input.cookieNonce) return null;
   const [body, signature, extra] = state.split(".");
   if (!body || !signature || extra !== undefined) return null;
-  const expected = Buffer.from(sign(body, input.secret));
+  const expected = Buffer.from(sign(body, input.secret, input.purpose ?? "google-calendar"));
   const given = Buffer.from(signature);
   if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null;
   let payload: OAuthStatePayload;

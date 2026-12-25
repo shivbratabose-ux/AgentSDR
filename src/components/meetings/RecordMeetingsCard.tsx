@@ -7,6 +7,7 @@ import * as Button from "@/components/alignui/button";
 import { Frame, FrameHeader, FramePanel } from "@/components/analytics/kit/Frame";
 import { formatMeetingRange, MeetingOutcomeButtons } from "@/components/crm/ActionRowTools";
 import { crmFetch, formatDate } from "@/components/crm/crm-utils";
+import { isCalendarProvider, type CalendarProvider } from "@/lib/meetings/types";
 import { cn } from "@/utils/cn";
 import { MeetingAnswerDialog, meetingAnswerSummary } from "./MeetingAnswerDialog";
 import { MeetingLinks, MeetingOutcomeChip, MeetingSourceIcon } from "./MeetingBits";
@@ -22,7 +23,7 @@ type RecordAction = (path: string, body?: Data, method?: string, success?: strin
 
 type RecordMeeting = {
   id: string;
-  provider: "calcom" | "google_calendar" | "fathom";
+  provider: "calcom" | CalendarProvider | "fathom";
   status: "booked" | "cancelled";
   startAt: string;
   endAt: string;
@@ -49,7 +50,7 @@ function parseRecordMeetings(list: Data[]): RecordMeeting[] {
     if (!id || !startAt || Number.isNaN(new Date(startAt).getTime())) return [];
     return [{
       id,
-      provider: raw.provider === "google_calendar" || raw.provider === "fathom" ? raw.provider : "calcom",
+      provider: isCalendarProvider(raw.provider) || raw.provider === "fathom" ? raw.provider : "calcom",
       status: raw.status === "cancelled" ? "cancelled" : "booked",
       startAt,
       endAt: text(raw.endAt) ?? startAt,

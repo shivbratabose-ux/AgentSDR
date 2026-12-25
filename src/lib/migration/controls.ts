@@ -38,7 +38,7 @@ const CONTROL_ENV: Record<MigrationControl, string> = {
   gridWorker: "PAUSE_GRID_WORKER",
   /** AI calling campaigns (src/lib/calls/aiCampaigns/engine.ts): no new calls or messages; open ones still settle. */
   aiCalling: "PAUSE_AI_CALLING",
-  /** Reading connected Google Calendars into the CRM (src/lib/meetings/calendarSync.ts, job `meeting-sync`); "Sync now" still works. */
+  /** Reading connected calendars into the CRM (src/lib/meetings/calendarSync.ts, job `meeting-sync`); "Sync now" still works. */
   meetingSync: "PAUSE_MEETING_SYNC",
 };
 

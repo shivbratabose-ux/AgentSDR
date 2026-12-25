@@ -4,7 +4,7 @@ description: "Register an app in Microsoft Entra so AgentSDR can send email from
 icon: "mail"
 ---
 
-AgentSDR sends and reads Outlook mail through one app that your Microsoft 365 admin registers in your own directory. Your reps never sign in to anything. You can connect it instead of [Google Workspace](/integrations/google-workspace), or beside it: each mailbox says which one it is on.
+AgentSDR sends and reads Outlook mail through one app that your Microsoft 365 admin registers in your own directory. For mail, your reps never sign in to anything. You can connect it instead of [Google Workspace](/integrations/google-workspace), or beside it: each mailbox says which one it is on.
 
 <Info>
 **What you need**
@@ -83,4 +83,4 @@ Each email is saved as a draft in the mailbox and then sent, so it appears in th
 | **The app may not open …** | Check step 3 with `Test-ServicePrincipalAuthorization`, and allow up to two hours. |
 | **Microsoft 365 has no mailbox for …** | Use the address the person signs in with, and check they have an Exchange Online licence. |
 
-Calendars are separate: meetings are read from [Google Calendar](/integrations/google-calendar) only.
+Calendars use the same app but a separate, read-only permission, and each person signs in to connect their own: see [Outlook Calendar](/integrations/outlook-calendar).

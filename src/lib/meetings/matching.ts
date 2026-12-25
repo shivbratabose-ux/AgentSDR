@@ -34,7 +34,8 @@ import { companies, people } from "@/lib/leads/schema";
 import { inOrg } from "@/lib/tenancy/scope";
 import { nameToFill } from "./fathomRules";
 import { hasLiveExternalAttendee, isFreeMailDomain, emailDomain, matchableDomains, normalizeMeetingEmail, pickMatchedPerson, type MatchCandidate } from "./rules";
-import { calendarEvents } from "./schema";
+import { calendarEvents, memberConnections } from "./schema";
+import { CALENDAR_PROVIDER_LABEL, isCalendarProvider, type CalendarProvider } from "./types";
 
 export type CalendarEventRow = typeof calendarEvents.$inferSelect;
 
@@ -136,6 +137,16 @@ async function loadEvent(eventId: string): Promise<CalendarEventRow | null> {
   return row ?? null;
 }
 
+/** Which calendar service the event was read from. */
+async function calendarProviderOf(event: Pick<CalendarEventRow, "connectionId">): Promise<CalendarProvider> {
+  const [row] = await db
+    .select({ provider: memberConnections.provider })
+    .from(memberConnections)
+    .where(and(inOrg(memberConnections), eq(memberConnections.id, event.connectionId)))
+    .limit(1);
+  return isCalendarProvider(row?.provider) ? row.provider : "google_calendar";
+}
+
 /** Whether the event is (still) a meeting with someone outside the team. */
 export function isLiveLeadEvent(event: Pick<CalendarEventRow, "status" | "attendees" | "externalEmails">): boolean {
   if (event.status === "cancelled" || !event.externalEmails.length) return false;
@@ -197,6 +208,8 @@ export async function processCalendarEvent(eventId: string, options: { recordId?
     return "matched";
   }
 
+  const provider = await calendarProviderOf(event);
+  const actorRef = CALENDAR_PROVIDER_LABEL[provider];
   return withCrmTransaction(async (tx) => {
     // The same meeting already recorded from a colleague's calendar.
     const [sibling] = await tx
@@ -245,14 +258,15 @@ export async function processCalendarEvent(eventId: string, options: { recordId?
         personId,
         cause: "first_meeting",
         actorType: "integration",
-        actorRef: "Google Calendar",
+        actorRef,
       });
       recordId = record.id;
     }
     // A lead met only through this meeting gets onto the meeting ladder; a staged one keeps its stage.
-    if (live) await stageMeetingOnlyRecordInTransaction(tx, recordId, { endAt: event.endAt }, { actorType: "integration", actorRef: "Google Calendar" });
+    if (live) await stageMeetingOnlyRecordInTransaction(tx, recordId, { endAt: event.endAt }, { actorType: "integration", actorRef });
 
     const result = await applyCalendarEventToRecordInTransaction(tx, recordId, {
+      provider,
       calendarEventId: event.id,
       live,
       startAt: event.startAt,
@@ -286,13 +300,14 @@ export async function addCalendarEventAttendeeAsLead(eventId: string, actorRef: 
   const attendee = firstExternalAttendee(event);
   if (!attendee) throw new CrmConflictError("This meeting has nobody from outside the team to add");
   const domain = emailDomain(attendee.email);
+  const provider = await calendarProviderOf(event);
 
   const created = await withCrmTransaction(async (tx) => {
     const person = await upsertPerson(tx, {
       email: attendee.email,
       fullName: attendee.name,
       company: domain && !isFreeMailDomain(domain) ? { domain } : null,
-      source: "google_calendar",
+      source: provider,
     });
     const { record } = await getOrCreateCrmRecordForCall(tx, {
       personId: person.id,

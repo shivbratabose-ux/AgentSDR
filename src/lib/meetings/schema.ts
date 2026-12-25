@@ -26,7 +26,8 @@ import type { MeetingNotes, MeetingNotesStatus, MemberConnectionProvider, Member
 
 /**
  * What a connection remembers between syncs. Google: the calendar and its
- * sync token. Fathom: when its 180-day backfill finished (until then the
+ * sync token. Outlook: when its first read finished, and since when it reads
+ * this account. Fathom: when its 180-day backfill finished (until then the
  * hourly reconciliation runs the backfill instead).
  */
 export type MemberConnectionSyncState = {
@@ -34,6 +35,8 @@ export type MemberConnectionSyncState = {
   syncToken?: string | null;
   fullSyncAt?: string | null;
   fathomBackfilledAt?: string | null;
+  /** Outlook: when a reconnect switched to another account. Older events are the earlier account's, and are left alone. */
+  accountSince?: string | null;
 };
 
 export const memberConnections = pgTable(
@@ -59,7 +62,7 @@ export const memberConnections = pgTable(
   (table) => [
     uniqueIndex("member_connections_org_user_provider_uq").on(table.organizationId, table.userId, table.provider),
     index("member_connections_provider_status_idx").on(table.provider, table.status),
-    check("member_connections_provider_chk", sql`${table.provider} IN ('google_calendar', 'fathom')`),
+    check("member_connections_provider_chk", sql`${table.provider} IN ('google_calendar', 'outlook_calendar', 'fathom')`),
     check("member_connections_status_chk", sql`${table.status} IN ('active', 'error', 'revoked')`),
   ],
 );
@@ -83,6 +86,7 @@ export const calendarEvents = pgTable(
       .references(() => organizations.id),
     id: uuid("id").primaryKey().defaultRandom(),
     connectionId: uuid("connection_id").notNull().references(() => memberConnections.id, { onDelete: "cascade" }),
+    /** The event's id at its provider (Google's, or Outlook's immutable id). */
     googleEventId: text("google_event_id").notNull(),
     icalUid: text("ical_uid"),
     title: text("title"),
@@ -96,6 +100,7 @@ export const calendarEvents = pgTable(
     externalEmails: text("external_emails").array().notNull().default(sql`'{}'::text[]`),
     meetingUrl: text("meeting_url"),
     htmlLink: text("html_link"),
+    /** Google: when the event last changed. Outlook: when this version was applied to the CRM; null makes the next sync try again. */
     googleUpdatedAt: timestamp("google_updated_at", { withTimezone: true }),
     /** The person it was matched to. */
     personId: uuid("person_id").references(() => people.id, { onDelete: "set null" }),
