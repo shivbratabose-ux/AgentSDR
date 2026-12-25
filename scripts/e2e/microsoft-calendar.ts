@@ -4,7 +4,8 @@
  * the first read, booking, moving and cancelling, a meeting the lead
  * organized, deletions, a move out of view, an edited occurrence, failed
  * reads, a person's own unlink, two teammates on one meeting, a Cal.com
- * booking, refresh tokens, and disconnecting or switching accounts.
+ * booking, a Google calendar beside it (through the shared code, without
+ * Google's API), refresh tokens, and disconnecting or switching accounts.
  *
  *   DATABASE_URL=postgres://postgres@127.0.0.1:55432/agentsdr_e2e DATABASE_SSL=disable \
  *     bun run --conditions=react-server scripts/e2e/microsoft-calendar.ts
@@ -30,6 +31,8 @@ const { calendarEvents, memberConnections } = await import("@/lib/meetings/schem
 const { disconnectMemberConnection, getMemberConnection, outlookCredentialsOf, saveOutlookConnection } = await import("@/lib/meetings/connections");
 const { runMeetingSync } = await import("@/lib/meetings/calendarSync");
 const { exchangeOutlookCode, outlookCalendarOwner } = await import("@/lib/meetings/outlook");
+const { applyCalendarEvent } = await import("@/lib/meetings/calendarEvents");
+const { parseGoogleEvent } = await import("@/lib/meetings/rules");
 const { syncOutlookConnection } = await import("@/lib/meetings/outlookSync");
 const { unlinkMeetingEntry } = await import("@/lib/meetings/logLinks");
 const { listMeetingLog } = await import("@/lib/meetings/log");
@@ -63,6 +66,8 @@ const microsoft = {
   failPage: null as number | null,
   /** An id the paged listing skips, as when the calendar changes between pages. */
   skipInListing: null as string | null,
+  /** An id Microsoft refuses to open. */
+  refuseLookup: null as string | null,
   onList: null as null | (() => Promise<void>),
   signInDown: false,
 };
@@ -116,6 +121,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
     return json(200, { value: rows.slice(skip, skip + 2).map(asGraph), ...(rows.length > skip + 2 ? { "@odata.nextLink": next.href } : {}) });
   }
   assert(path.startsWith("events/"), path);
+  if (decodeURIComponent(path.slice(7)) === microsoft.refuseLookup) return refuse(400, "ErrorInvalidIdMalformed");
   const item = calendar.find((candidate) => candidate.id === decodeURIComponent(path.slice(7)));
   return item ? json(200, asGraph(item)) : refuse(404, "ErrorItemNotFound");
 }) as typeof fetch;
@@ -265,6 +271,21 @@ await check("a deleted meeting is cancelled, still openable by id or not", async
   await sync(connection.id);
   assert.equal((await meetingsOf(gone))[0]!.status, "cancelled");
 });
+await check("one meeting that can't be looked up holds up neither the rest nor the sync", async () => {
+  const [stuckLead, goneLead] = [await newLead("Stuck"), await newLead("After")];
+  const [stuck, gone] = [put(rep, stuckLead, 5 * DAY), put(rep, goneLead, 5 * DAY + HOUR)];
+  await sync(connection.id);
+  const before = (await connectionOf(repId)).lastSyncedAt!;
+  remove(rep, stuck);
+  remove(rep, gone);
+  microsoft.refuseLookup = stuck.id;
+  assert.equal((await sync(connection.id)).ok, true);
+  assert.deepEqual([(await meetingsOf(stuckLead))[0]!.status, (await meetingsOf(goneLead))[0]!.status], ["booked", "cancelled"]);
+  assert((await connectionOf(repId)).lastSyncedAt! > before);
+  microsoft.refuseLookup = null;
+  await sync(connection.id);
+  assert.equal((await meetingsOf(stuckLead))[0]!.status, "cancelled");
+});
 await check("a meeting the organizer cancelled, or the lead declined, is cancelled", async () => {
   const [one, two] = [await newLead("Called"), await newLead("Declined")];
   const [a, b] = [put(rep, one, 6 * DAY), put(rep, two, 6 * DAY)];
@@ -320,6 +341,45 @@ await check("the calendar copy of a Cal.com booking is linked, not doubled", asy
   const rows = await meetingsOf(booked);
   assert.deepEqual(rows.map((row) => [row.id, row.provider]), [[made!.id, "calcom"]]);
   assert.equal(rows[0]!.calendarEventId, (await eventRow(first))!.id);
+});
+
+await check("colleagues are colleagues, whatever address a person signs in to AgentSDR with", async () => {
+  const work = `owner@firm-${token}.test`;
+  const [mate, lead] = [`mate@firm-${token}.test`, await newLead("Client")];
+  microsoft.calendars.set(work, []);
+  const [team, client] = [put(work, mate, 2 * DAY), put(work, lead, 3 * DAY, { attendees: [{ address: mate }, { address: lead }] })];
+  const ownerId = await newMember(`owner-${token}@gmail.com`);
+  await sync((await connect(ownerId, work)).id);
+  const row = await eventRow(team);
+  assert.deepEqual([row!.externalEmails, row!.reviewState], [[], "none"]);
+  assert.deepEqual((await eventRow(client))!.externalEmails, [lead]);
+  await inScope(() => disconnectMemberConnection(ownerId, "outlook_calendar"));
+});
+await check("a Google calendar still books, moves and cancels, and shares a meeting with an Outlook one", async () => {
+  const [google] = await db.insert(memberConnections).values({ organizationId: orgId, userId: colleagueId, provider: "google_calendar", accountEmail: colleague, credentials: "unused" }).returning();
+  const read = (id: string, lead: string, startsIn: number, over: object = {}) => inScope(() => applyCalendarEvent(google!, parseGoogleEvent({
+    id, iCalUID: id, status: "confirmed", summary: `Google ${lead}`, updated: new Date().toISOString(), organizer: { email: colleague },
+    start: { dateTime: new Date(now + startsIn).toISOString() }, end: { dateTime: new Date(now + startsIn + HOUR / 2).toISOString() },
+    attendees: [{ email: colleague, self: true, responseStatus: "accepted" }, { email: lead, responseStatus: "accepted" }], ...over,
+  }, { internalDomains: new Set([domain]), ownEmail: colleague })!));
+  const lead = await newLead("Googled");
+  await read(`g-${token}`, lead, 4 * DAY);
+  const [booked] = await meetingsOf(lead);
+  assert.deepEqual([booked!.provider, booked!.status, booked!.startAt.getTime()], ["google_calendar", "booked", now + 4 * DAY]);
+  const parsed = parseMeetingLogQuery(new URLSearchParams({ tab: "upcoming" }));
+  assert(parsed.ok);
+  const query = parsed.value;
+  assert.deepEqual((await inScope(() => listMeetingLog(query))).entries.filter((entry) => entry.title === `Google ${lead}`).map((entry) => entry.source), ["google_calendar"]);
+  await read(`g-${token}`, lead, 5 * DAY);
+  assert.deepEqual((await meetingsOf(lead)).map((m) => [m.id, m.startAt.getTime()]), [[booked!.id, now + 5 * DAY]]);
+  await read(`g-${token}`, lead, 5 * DAY, { status: "cancelled" });
+  assert.equal((await meetingsOf(lead))[0]!.status, "cancelled");
+  const shared = await newLead("Shared");
+  const item = put(rep, shared, 13 * DAY, { attendees: [{ address: shared }, { address: colleague }] });
+  await sync(connection.id);
+  await read(item.iCalUId, shared, 13 * DAY);
+  assert.equal((await meetingsOf(shared)).length, 1);
+  await db.update(memberConnections).set({ status: "revoked" }).where(eq(memberConnections.id, google!.id));
 });
 
 console.log("Sign-in");

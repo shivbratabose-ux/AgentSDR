@@ -87,6 +87,34 @@ function storedInWindow(connection: MemberConnection, from: Date, to: Date): Pro
   )).orderBy(calendarEvents.startAt);
 }
 
+/**
+ * What became of a stored meeting the listing lacks; null leaves it as it is
+ * until the next sync. Trouble with this one meeting stays with it; trouble
+ * with the account or with Microsoft ends the sync.
+ */
+async function lookUpVanished(
+  accessToken: string,
+  event: StoredEvent,
+  window: { from: Date; to: Date },
+  parse: (event: OutlookEventLike) => ParsedCalendarEvent | null,
+): Promise<ParsedCalendarEvent | null> {
+  try {
+    const current = await getOutlookEvent(accessToken, event.googleEventId);
+    if (!current || current.isDraft) return cancelled(event);
+    const parsed = parse(current);
+    if (!parsed?.startAt || !parsed.endAt) return null;
+    if (parsed.endAt <= window.from || parsed.startAt >= window.to) return parsed;
+    // Deleted meetings can still be opened by id, and a listing can skip one that is there: ask for its own time.
+    const around = await listOutlookEvents(accessToken, parsed.startAt, new Date(Math.max(parsed.endAt.getTime(), parsed.startAt.getTime() + 60_000)));
+    if (around.events.some((item) => item.id === event.googleEventId)) return parsed;
+    return around.complete ? cancelled(event) : null;
+  } catch (error) {
+    if (!(error instanceof GraphError) || error.status === 401 || error.status === 408 || error.status === 429 || error.status >= 500) throw error;
+    console.warn(`[meetings] event ${event.id} could not be looked up: ${errorMessage(error)}`);
+    return null;
+  }
+}
+
 async function syncOnce(connectionId: string, now: Date): Promise<ConnectionSyncResult> {
   const found = await getConnectionById(connectionId);
   if (!found || found.provider !== "outlook_calendar" || found.status !== "active") {
@@ -150,16 +178,8 @@ async function syncOnce(connectionId: string, now: Date): Promise<ConnectionSync
     }
 
     for (const event of vanished.slice(0, MAX_LOOKUPS)) {
-      const current = await getOutlookEvent(token.accessToken, event.googleEventId);
-      const parsed = current && parse(current);
-      let next = cancelled(event);
-      if (parsed?.startAt && parsed.endAt) {
-        const outside = parsed.endAt <= window.from || parsed.startAt >= window.to;
-        // Deleted meetings can still be opened by id, and a page of the listing can skip one that is there: ask for its own time.
-        if (outside || (await listOutlookEvents(token.accessToken, parsed.startAt, new Date(Math.max(parsed.endAt.getTime(), parsed.startAt.getTime() + 60_000))))
-          .events.some((item) => item.id === event.googleEventId)) next = parsed;
-      }
-      if (isUnchanged(event, next)) continue;
+      const next = await lookUpVanished(token.accessToken, event, window, parse);
+      if (!next || isUnchanged(event, next)) continue;
       if (!(await apply(connection, next))) failed++;
     }
 

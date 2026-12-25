@@ -24,10 +24,21 @@ import type { MemberConnectionProvider, MemberConnectionView } from "./types";
 
 export type MemberConnection = typeof memberConnections.$inferSelect;
 
-/** The organization's own email domains: its members' (free-mail ones aside). */
+/**
+ * The organization's own email domains (free-mail ones aside): its members',
+ * and those of the Outlook accounts they connected. Someone may sign in here
+ * with a private address, and their Outlook account is always of the
+ * organization's own directory. A Google account proves no such thing.
+ */
 export async function orgInternalDomains(): Promise<Set<string>> {
-  const people = await listOrgMembers();
-  return internalDomainsFrom(people.map((person) => person.email));
+  const [people, outlook] = await Promise.all([
+    listOrgMembers(),
+    db.select({ email: memberConnections.accountEmail })
+      .from(memberConnections)
+      .innerJoin(members, and(eq(members.userId, memberConnections.userId), eq(members.organizationId, memberConnections.organizationId)))
+      .where(and(inOrg(memberConnections), eq(memberConnections.provider, "outlook_calendar"))),
+  ]);
+  return internalDomainsFrom([...people.map((person) => person.email), ...outlook.flatMap(({ email }) => email ?? [])]);
 }
 
 /** Every connection in the organization, with whose it is, for Settings → Meetings & calls. */
