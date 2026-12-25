@@ -138,6 +138,33 @@ Two things must be backed up together:
 
 2. **Your `INTEGRATION_CREDENTIALS_KEY`** (the `.env` file, or your edited `docker-compose.yml`). A database restored without it cannot decrypt the saved integrations, and each one has to be reconnected.
 
+### Daily backups
+
+From a checkout of the repository, `docker-compose.backups.yml` adds a service that makes one backup a day:
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.backups.yml up -d
+```
+
+A computer that was off catches up when it starts. Each file is read back in full before it counts, the newest 14 are kept, and only this service's own `agentsdr_daily_…` files are ever removed. When a backup fails, or none was made for 48 hours, the app shows a warning to the owners and admins of the organization that runs this copy.
+
+| In `.env` | Default | |
+| --- | --- | --- |
+| `BACKUP_FOLDER` | `./backups` | Where the files go. They hold everything in the database: keep the folder private. |
+| `BACKUP_KEEP` | `14` | How many to keep. |
+| `BACKUP_TIMEZONE` | `UTC` | Which day "today" is, e.g. `Asia/Kolkata`. |
+
+The files are on the same computer as the database, so also copy the folder somewhere else. To make a backup right now, run `docker compose exec backup sh /usr/local/bin/backup.sh once` with the same `-f` options.
+
+Restore into a new, empty database, look at it, and only then point the app at it:
+
+```sh
+docker compose exec db createdb -U agentsdr agentsdr_restored
+docker compose exec -T db pg_restore -U agentsdr -d agentsdr_restored --exit-on-error < backups/agentsdr_daily_….dump
+```
+
+In Windows PowerShell, which has no `<`, copy the file in first with `docker compose cp` and pass its path to `pg_restore`.
+
 Call recordings live in Cloudflare R2, not in the database; back up that bucket separately. More in [Backups and restore](/self-hosting/production#backups-and-restore).
 
 ## Stopping and removing

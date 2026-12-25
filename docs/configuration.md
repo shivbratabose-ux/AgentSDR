@@ -135,6 +135,16 @@ PostgreSQL 16 or newer. Create the tables in an empty database with
 | **Example** | `DB_POOL_MAX=8` |
 | **Read in** | `src/lib/db.ts` |
 
+### `BACKUP_STATUS_FILE`
+
+| | |
+|---|---|
+| **Required?** | No. `docker-compose.backups.yml` sets it. |
+| **Default** | Unset: the app says nothing about backups. |
+| **What it does** | The status file the daily backup service writes. When the last backup failed, or none was made for 48 hours, the owners and admins of the organization that runs this copy see a warning. |
+| **Example** | `BACKUP_STATUS_FILE=/backup-status/status.json` |
+| **Read in** | `src/lib/backups/status.server.ts` |
+
 ### `POSTGRES_PASSWORD` (Docker Compose only)
 
 | | |

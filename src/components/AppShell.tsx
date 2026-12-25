@@ -9,6 +9,7 @@ import { RiMenuLine } from "@remixicon/react";
 import { Logo } from "@/components/brand/Logo";
 import Sidebar from "@/components/Sidebar";
 import { SessionGate } from "@/components/auth/SessionGate";
+import { BackupWarning } from "@/components/backups/BackupWarning";
 import { DemoBanner } from "@/components/demo/DemoProvider";
 
 const CHROMELESS_ROUTES = [
@@ -54,6 +55,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     <SessionGate>
     <div className="flex h-screen min-h-0 flex-col overflow-hidden bg-bg-white-0">
     <DemoBanner />
+    <BackupWarning />
     <div className="flex min-h-0 flex-1 flex-col md:flex-row">
       <div className="hidden h-full md:flex">
         <Sidebar />

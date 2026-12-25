@@ -93,3 +93,6 @@ service-account*.json
 
 # Bundled demo seed (scripts/db/build-demo-seed.ts; built into the Docker image)
 /demo-seed/
+
+# Daily database backups (docker-compose.backups.yml)
+/backups/

@@ -1,0 +1,45 @@
+# Daily database backups, verified and rotated (docker/backup.sh):
+#
+#   docker compose -f docker-compose.yml -f docker-compose.backups.yml up -d
+#
+# (or COMPOSE_FILE=docker-compose.yml:docker-compose.backups.yml in .env).
+# The files hold everything in the database, so keep BACKUP_FOLDER private, and
+# copy it to another machine: a backup on the same disk is lost with the disk.
+# Keep INTEGRATION_CREDENTIALS_KEY too; the saved connections need it.
+#
+# Restoring: docs/self-hosting/docker-compose.mdx, "Backups".
+
+services:
+  backup:
+    # The same major version as `db`: pg_dump must not be older than the server.
+    image: postgres:18-alpine
+    restart: unless-stopped
+    init: true
+    entrypoint: ["sh", "/usr/local/bin/backup.sh"]
+    environment:
+      PGHOST: db
+      PGUSER: agentsdr
+      PGDATABASE: agentsdr
+      PGPASSWORD: ${POSTGRES_PASSWORD:-changeme-postgres-password}
+      # Which day "today" is.
+      TZ: ${BACKUP_TIMEZONE:-UTC}
+      # How many daily backups to keep.
+      BACKUP_KEEP: ${BACKUP_KEEP:-14}
+    volumes:
+      - ./docker/backup.sh:/usr/local/bin/backup.sh:ro
+      - ${BACKUP_FOLDER:-./backups}:/backups
+      - backup-status:/backup-status
+    depends_on:
+      db:
+        condition: service_healthy
+
+  app:
+    environment:
+      # Lets the app warn when backups stop. Only the status is shared with it,
+      # never the backups.
+      BACKUP_STATUS_FILE: /backup-status/status.json
+    volumes:
+      - backup-status:/backup-status:ro
+
+volumes:
+  backup-status:
