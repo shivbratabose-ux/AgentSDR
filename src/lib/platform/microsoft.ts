@@ -38,7 +38,7 @@ export function explainSignInError(description: string): string | null {
 
 export type GraphToken = { value: string; expires: number };
 
-/** Signs the app in. Throws a GraphError with a sign_in_failed code when Microsoft refuses. */
+/** Signs the app in. Throws a GraphError: sign_in_failed when Microsoft refuses, sign_in_unavailable when it may work later. */
 export async function requestGraphToken(credentials: PlatformCredentials["microsoft"]): Promise<GraphToken> {
   const response = await fetch(`https://login.microsoftonline.com/${normalizeTenantId(credentials.tenantId)}/oauth2/v2.0/token`, {
     method: "POST",
@@ -56,7 +56,8 @@ export async function requestGraphToken(credentials: PlatformCredentials["micros
     | null;
   if (!response.ok || !body?.access_token) {
     const description = body?.error_description?.split(/\r?\n/)[0] ?? `Microsoft sign-in answered ${response.status}`;
-    throw new GraphError(response.status, `sign_in_failed (${body?.error ?? response.status})`, explainSignInError(description) ?? description);
+    const temporary = response.ok || response.status >= 500 || response.status === 408 || response.status === 429 || body?.error === "temporarily_unavailable";
+    throw new GraphError(response.status, `${temporary ? "sign_in_unavailable" : "sign_in_failed"} (${body?.error ?? response.status})`, explainSignInError(description) ?? description);
   }
   // Renewed a little early, so a token never expires mid-request.
   return { value: body.access_token, expires: Date.now() + ((body.expires_in ?? 3600) - 300) * 1000 };

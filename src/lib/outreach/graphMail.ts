@@ -111,7 +111,7 @@ export async function testMailboxConnection(emailAddress: string): Promise<Mailb
     if (error instanceof GraphError && error.status === 403) {
       return { ok: false, error: `The app may not open ${emailAddress}. Check its Mail.ReadWrite and Mail.Send permissions, and that this mailbox is in the app's scope; a new permission can take up to two hours (${error.code})` };
     }
-    if (error instanceof GraphError && error.code.startsWith("sign_in_failed")) return { ok: false, error: error.detail };
+    if (error instanceof GraphError && error.code.startsWith("sign_in_")) return { ok: false, error: error.detail };
     return { ok: false, error: error instanceof Error ? error.message : String(error) };
   }
 }

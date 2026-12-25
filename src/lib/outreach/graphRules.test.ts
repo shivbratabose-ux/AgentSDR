@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { GraphError, explainSignInError, normalizeTenantId } from "@/lib/platform/microsoft";
+import { GraphError, explainSignInError, normalizeTenantId, requestGraphToken } from "@/lib/platform/microsoft";
 import { matchSentMessage, parseInboxCursor, toInboundMessage, type GraphMessage } from "./graphRules";
 import { classifySendError, EmailSendError } from "./sendErrors";
 
@@ -75,6 +75,26 @@ describe("classifySendError for Microsoft 365", () => {
     expect(kind("auth", new GraphError(400, "sign_in_failed (invalid_request)", "no such directory"))).toBe("mailbox");
     expect(kind("auth", new GraphError(403, "ErrorAccessDenied", "Access is denied."))).toBe("mailbox");
     expect(kind("auth", new GraphError(404, "ErrorInvalidUser", "The requested user is invalid."))).toBe("mailbox");
+  });
+
+  test("a refused sign-in rests the mailbox; an outage of the sign-in service does not", async () => {
+    const realFetch = globalThis.fetch;
+    const signIn = async (status: number, body: string) => {
+      globalThis.fetch = (async () => new Response(body, { status })) as unknown as typeof fetch;
+      try {
+        await requestGraphToken({ tenantId: "contoso.com", clientId: "c", clientSecret: "s" });
+      } catch (error) {
+        return kind("auth", error);
+      } finally {
+        globalThis.fetch = realFetch;
+      }
+      return "signed in";
+    };
+    expect(await signIn(401, JSON.stringify({ error: "invalid_client", error_description: "AADSTS7000215: Invalid client secret" }))).toBe("mailbox");
+    expect(await signIn(400, JSON.stringify({ error: "invalid_request", error_description: "AADSTS90002: Tenant not found" }))).toBe("mailbox");
+    expect(await signIn(503, "<html>down</html>")).toBe("not_sent");
+    expect(await signIn(429, "")).toBe("not_sent");
+    expect(await signIn(400, JSON.stringify({ error: "temporarily_unavailable" }))).toBe("not_sent");
   });
 
   test("a throttled or failed draft never went out", () => {

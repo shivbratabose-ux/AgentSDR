@@ -138,7 +138,7 @@ Also inside: a lead database with custom fields, CSV and XLSX import with merge 
 | Service | Powers | Setup guide |
 |---|---|---|
 | Google Workspace | Sending and reading Gmail, through a service account | [Google Workspace](https://docs.agentsdr.ai/integrations/google-workspace) (with a 2-minute video) |
-| Microsoft 365 | Sending and reading Outlook mail, through your own Entra app | [Microsoft 365](https://docs.agentsdr.ai/integrations/microsoft-365) |
+| Microsoft 365 | Sending and reading Outlook mail, through your own Entra app | [Microsoft 365](docs/integrations/microsoft-365.mdx) |
 | [Unipile](https://www.unipile.com) | LinkedIn and WhatsApp accounts, messaging and calling | [Unipile](https://docs.agentsdr.ai/integrations/unipile) |
 | [Cloudflare R2](https://www.cloudflare.com/developer-platform/r2/) | Call recordings and contact photos | [Cloudflare R2](https://docs.agentsdr.ai/integrations/cloudflare-r2) |
 | [OpenRouter](https://openrouter.ai) | Every AI feature, on your own key and any model | [OpenRouter](https://docs.agentsdr.ai/integrations/openrouter) |
