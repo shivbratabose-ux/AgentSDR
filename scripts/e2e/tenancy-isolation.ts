@@ -28,6 +28,8 @@
  *    campaigns (control); B's key must see none of A's data, and adding leads
  *    to or stopping leads in A's campaign must be a 404 that changes nothing.
  *
+ * ONLY=^/(api/)?crm limits it to the routes and pages whose path matches.
+ *
  * Needs: INITIAL_OWNER_EMAIL / INITIAL_OWNER_PASSWORD (organization A's owner),
  * and the server under test started with AUTH_SIGNUP=open, so the test can
  * sign up organization B (sign-up is invite-only by default).
@@ -38,6 +40,8 @@ import postgres from "postgres";
 import { INHERITED, SCOPED_TABLES } from "@/lib/tenancy/registry";
 
 const BASE = process.env.BASE_URL ?? "http://localhost:3100";
+/** One section at a time: a dev server compiling every route can run a small machine out of memory. */
+const ONLY = new RegExp(process.env.ONLY ?? "");
 const ROOT = join(import.meta.dir, "..", "..", "src", "app");
 
 if (!/@(localhost|127\.0\.0\.1)[:/]/.test(process.env.DATABASE_URL ?? "")) {
@@ -170,6 +174,11 @@ function walk(dir: string, out: string[] = []): string[] {
   }
   return out;
 }
+
+/** Routes that refuse an empty body before looking at the id get a valid one, so the id is what is tested. */
+const WRITE_BODIES: [RegExp, unknown][] = [
+  [/^\/api\/crm\/approvals\/\[id\]\/decision$/, { decision: "approve" }],
+];
 
 /** Path segment → which of A's tables supplies a value for it. First matching prefix wins. */
 const PARAM_TABLE: [RegExp, Record<string, string>][] = [
@@ -379,7 +388,7 @@ async function main() {
   const { session: sessionB, organizationId: orgB } = await organizationB();
   console.log(`B = ${orgB} (fresh, empty)`);
 
-  const all = routes().filter((r) => !SKIP.some((re) => re.test(r.url)));
+  const all = routes().filter((r) => ONLY.test(r.url) && !SKIP.some((re) => re.test(r.url)));
   for (const r of all) r.methods = await methodsOf(r.file);
 
   const findings: Finding[] = [];
@@ -429,7 +438,7 @@ async function main() {
       const target = fill(r.url, idsByTable, aDomain, idsByTable.get("people")?.[0] ?? null);
       if (!target?.table || !target.id) continue;
       const before = await rowSnapshot(target.table, target.id);
-      const res = await call(sessionB, method, target.url, {});
+      const res = await call(sessionB, method, target.url, WRITE_BODIES.find(([re]) => re.test(r.url))?.[1] ?? {});
       const after = await rowSnapshot(target.table, target.id);
       writes++;
       if (before !== after) findings.push({ kind: "WRITE LEAK", where: `${method} ${target.url} → ${res.status}`, detail: `A's ${target.table} row changed` });
@@ -441,7 +450,7 @@ async function main() {
 
   // 4. Pages as B.
   let pageCount = 0;
-  for (const p of pages()) {
+  for (const p of pages().filter((page) => ONLY.test(page))) {
     if (/^\/(sign-in|sign-up|forgot-password|reset-password|accept-invitation|login|unsubscribe|onboarding)/.test(p)) continue;
     const target = p.includes("[") ? fill(p, idsByTable, aDomain, null) : { url: p, table: null, id: null };
     if (!target) continue;
