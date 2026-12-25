@@ -4,6 +4,7 @@ import { callApiErrorResponse } from "@/lib/calls/sessions";
 import { callAiLeadNow } from "@/lib/calls/aiCampaigns/campaigns.server";
 import { readCallAiLeadRequest } from "@/lib/calls/remoteRep";
 import { runInOrganization } from "@/lib/tenancy/scope";
+import { requireReviewerWhileApprovalOn } from "@/lib/crm/approvals.server";
 
 type Params = { params: Promise<{ id: string; contactId: string }> };
 
@@ -19,7 +20,11 @@ export async function POST(request: NextRequest, { params }: Params) {
     const ctx = await requireCrmMutationContext(request);
     const { id, contactId } = await params;
     const body = await readCallAiLeadRequest(request);
-    return await runInOrganization(ctx.organizationId, async () => Response.json(await callAiLeadNow(id, contactId, body)));
+    return await runInOrganization(ctx.organizationId, async () => {
+      // A rep talking themselves is not an automated message; the AI agent is.
+      if (!body.remoteRep) await requireReviewerWhileApprovalOn(ctx, "have the AI call a lead");
+      return Response.json(await callAiLeadNow(id, contactId, body));
+    });
   } catch (error) {
     return callApiErrorResponse(error);
   }

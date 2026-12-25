@@ -32,6 +32,7 @@ import { daysBetween, followUpDateError, followUpDueIn, followUpDueOn, FOLLOW_UP
 import { describeMeetingAction, type CrmDraftMeetingAction } from "@/lib/crm/calendar";
 import { CRM_CLOSE_OUTCOMES, CRM_CLOSE_OUTCOME_LABELS, CRM_CLOSE_REASONS, CRM_CLOSE_REASON_MAX_LENGTH, type CrmCloseOutcome } from "@/lib/crm/closeReasons";
 import { MeetingAnswerDialog } from "@/components/meetings/MeetingAnswerDialog";
+import { useSendNeedsApproval } from "./useApprovalPolicy";
 import { asList, asObject, CATEGORY_COLOR, categoryColor, displayName, formatDate } from "./crm-utils";
 
 type Data = Record<string, unknown>;
@@ -738,6 +739,7 @@ export function InlineDraftEditor({ action, onMutate, onClose, busy }: { action:
   const [subject, setSubject] = useState(initialSubject);
   const [regenerateOpen, setRegenerateOpen] = useState(false);
   const [sendCloseOpen, setSendCloseOpen] = useState(false);
+  const needsApproval = useSendNeedsApproval();
   // Set on the click itself, so the button changes on the next frame rather
   // than waiting for the row's busy flag to come back through the parent.
   const [sending, setSending] = useState(false);
@@ -789,7 +791,7 @@ export function InlineDraftEditor({ action, onMutate, onClose, busy }: { action:
         />
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" disabled={!ready} aria-busy={sending || undefined} className={primaryButtonClass} onClick={() => void send()}>
-            <SendButtonContent sending={sending} label={dirty ? "Save & send" : "Approve & send"} />
+            <SendButtonContent sending={sending} label={needsApproval ? "Request approval" : dirty ? "Save & send" : "Approve & send"} />
           </button>
           <button type="button" disabled={!ready} className={secondaryButtonClass} onClick={() => setSendCloseOpen(true)}>Send and close</button>
           <CloseLeadDialog open={sendCloseOpen} onOpenChange={setSendCloseOpen} mode="send" name={displayName({ ...action, ...record })} onConfirm={(outcome, reason) => onMutate(`/drafts/${draftId}/send`, { ...payload, close: { outcome, reason } }, "POST", SEND_AND_CLOSE_SUCCESS)} />

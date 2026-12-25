@@ -53,6 +53,8 @@ import {
   type CrmCategoryOption,
 } from "@/components/crm/InboxCrmStrip";
 import { crmFetch } from "@/components/crm/crm-utils";
+import { useDialogs } from "@/components/DialogProvider";
+import { SENT_FOR_APPROVAL } from "@/lib/crm/approvalRules";
 import type { InboxMessageRow } from "@/lib/inbox/queries";
 import { inboxCrmStepLabel, type InboxCrmContext } from "@/lib/linkedin/messages/crmContext";
 
@@ -112,6 +114,7 @@ export default function InboxClient() {
   const [draftWatchUntil, setDraftWatchUntil] = useState<number | null>(null);
   /** Draft that reclassification superseded — seeing it again does not end the watch. */
   const supersededDraftIdRef = useRef<string | null>(null);
+  const dialogs = useDialogs();
   const [sendError, setSendError] = useState<string | null>(null);
   const activeLeadIdRef = useRef<string | null>(null);
   const [filters, setFilters] = useState<InboxFilterState>(EMPTY_FILTERS);
@@ -319,6 +322,8 @@ export default function InboxClient() {
       void loadCrmContext(leadId);
       throw new Error(message);
     }
+    const sent = await res.json().catch(() => null);
+    if (sent?.approval) void dialogs.alert({ title: "Sent for approval", description: SENT_FOR_APPROVAL });
     setActiveDraftId(null);
     if (selected) void openLead(selected);
   }

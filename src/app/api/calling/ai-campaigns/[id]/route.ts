@@ -10,6 +10,7 @@ import {
   updateAiCampaign,
 } from "@/lib/calls/aiCampaigns/campaigns.server";
 import { runInOrganization } from "@/lib/tenancy/scope";
+import { requireReviewerWhileApprovalOn } from "@/lib/crm/approvals.server";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -27,7 +28,10 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     const ctx = await requireCrmMutationContext(request);
     const { id } = await params;
     const body = parseUpdateAiCampaignRequest(await readCrmJson(request));
-    return await runInOrganization(ctx.organizationId, async () => Response.json(await updateAiCampaign(id, body)));
+    return await runInOrganization(ctx.organizationId, async () => {
+      if ((await getAiCampaign(id)).status === "active") await requireReviewerWhileApprovalOn(ctx, "change a running campaign");
+      return Response.json(await updateAiCampaign(id, body));
+    });
   } catch (error) {
     return callApiErrorResponse(error);
   }

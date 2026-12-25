@@ -8,6 +8,7 @@ import { generateCrmDraft, type DraftCompletion, type DraftRevisionRequest, type
 import { loadCallContextMessages, loadRecordedMeetingMessages } from "./callHistory";
 import { draftNow, loadDraftNow, loadDraftSender } from "./draftSender";
 import { AUTO_REPLY_HOLD_MS, isAppliedClassificationStatus } from "./autoFollowUpRules";
+import { cancelOpenApprovalsInTransaction } from "./approvals.server";
 import { appendCrmEvent } from "./events";
 import { retrieveKnowledge } from "./knowledge";
 import { isPersonDoNotContact } from "./policies";
@@ -354,6 +355,7 @@ async function loadDraftContext(
       });
     }
   } else {
+    await cancelOpenApprovalsInTransaction(tx, { draftId: draft.id });
     [draft] = await tx.update(crmDrafts).set({
       status: "generating",
       error: null,
@@ -650,6 +652,7 @@ async function loadFallbackDraftContext(
 
   let draft: CrmDraft | undefined;
   if (existing) {
+    await cancelOpenApprovalsInTransaction(tx, { draftId: existing.id });
     [draft] = await tx.update(crmDrafts).set({
       status: "generating",
       error: null,
@@ -775,6 +778,10 @@ export async function updateDraft(input: {
     assertCurrentCrmContext(record, { contextVersion: draft.expectedContextVersion });
     const subject = draft.channel === "email" ? input.subject?.trim() || draft.subject : null;
     if (draft.channel === "email" && !subject) throw new Error("Email subject is required");
+    // Saved again as it already stands ("send" carries the text along): not a
+    // new version, so an approval of it still counts.
+    if (subject === draft.subject && bodyText === draft.editedBodyText && (input.bodyHtml?.trim() || null) === draft.editedBodyHtml) return draft;
+    await cancelOpenApprovalsInTransaction(tx, { draftId: draft.id });
     const [updated] = await tx.update(crmDrafts).set({
       subject,
       editedBodyText: bodyText,
@@ -806,6 +813,7 @@ export async function removeDraftMeetingAction(input: { draftId: string; revisio
     if (!draft.meetingAction) return draft;
     if (draft.meetingAction.status !== "pending") throw new CrmConflictError("This meeting was already sent to Cal.com");
     const record = await lockCrmRecord(tx, draft.crmRecordId);
+    await cancelOpenApprovalsInTransaction(tx, { draftId: draft.id });
     const [updated] = await tx.update(crmDrafts).set({ meetingAction: null, revision: draft.revision + 1, updatedAt: new Date() })
       .where(eq(crmDrafts.id, draft.id)).returning();
     await appendCrmEvent(tx, {
@@ -858,6 +866,7 @@ export async function discardDraft(input: { draftId: string; actorRef?: string |
       throw new CrmConflictError(`Cannot discard a ${draft.status} draft`);
     }
     const record = await lockCrmRecord(tx, draft.crmRecordId);
+    await cancelOpenApprovalsInTransaction(tx, { draftId: draft.id });
     const [updated] = await tx.update(crmDrafts).set({ status: "discarded", updatedAt: new Date() })
       .where(eq(crmDrafts.id, draft.id)).returning();
     await appendCrmEvent(tx, {

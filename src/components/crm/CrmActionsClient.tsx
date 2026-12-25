@@ -70,6 +70,7 @@ import { CardMeetingLine, LastMeetingCell, NextMeetingCell } from "@/components/
 import { parseRowLastMeeting, parseRowNextMeeting } from "@/components/meetings/meetingView";
 import { prefetchRecordWorkspace } from "./recordPrefetch";
 import { useRecordChanged } from "./recordEvents";
+import { sendNotice, useSendNeedsApproval } from "./useApprovalPolicy";
 import { publishRecordQueue, withdrawRecordQueue, type RecordQueue } from "./recordQueue";
 import { CRM_DUE_STATE_LABELS, type CrmDueState } from "@/lib/crm/stateMachine";
 import { CRM_ACTION_GROUP_LABELS, CRM_ACTION_GROUPS } from "@/lib/crm/actionGroups";
@@ -404,9 +405,9 @@ export function useRowMutations({ onActionsChange, pipeline, onMutated, onRowGon
       // "Send and close": the message went out, but the lead may still be open.
       const closeError = closeFailure(result);
       // Say it worked as soon as it has, not after the row is re-read too.
-      setNotice(closeError ? { tone: "warning", text: `Reply sent, but the lead could not be closed: ${closeError}` } : { tone: "success", text: success });
+      setNotice(closeError ? { tone: "warning", text: `Reply sent, but the lead could not be closed: ${closeError}` } : { tone: "success", text: sendNotice(result, success) });
       const fresh = await refreshRow(id);
-      if (!fresh && !closeError) setNotice({ tone: "success", text: `${success} — this contact no longer needs attention.` });
+      if (!fresh && !closeError) setNotice({ tone: "success", text: `${sendNotice(result, success)} — this contact no longer needs attention.` });
       onMutated?.();
       return true;
     } catch (cause) {
@@ -1041,7 +1042,9 @@ function ActionRow({ action, categories, busy, editing, pipeline, columns, dealF
     onOpen();
   };
   const [sendCloseOpen, setSendCloseOpen] = useState(false);
-  const sendTitle = sendable ? "Send this draft as written" : "This draft cannot be sent as-is; edit it first";
+  const needsApproval = useSendNeedsApproval();
+  const sendLabel = needsApproval ? "Request approval" : "Send";
+  const sendTitle = !sendable ? "This draft cannot be sent as-is; edit it first" : needsApproval ? "A reviewer approves this draft before it goes out" : "Send this draft as written";
   const companyColumn = columns.includes("company");
   // Hover the text for the whole draft (with Edit and Send there too).
   const draftPreview = <>
@@ -1055,7 +1058,7 @@ function ActionRow({ action, categories, busy, editing, pipeline, columns, dealF
     onActivate={editable ? onToggleEdit : undefined}
     actions={editable && <>
       <button type="button" className={cn(secondaryButtonClass, "h-8")} onClick={onToggleEdit}><RiPencilLine className="size-4" aria-hidden="true" />{editing ? "Close editor" : "Edit"}</button>
-      <button type="button" className={cn(primaryButtonClass, "h-8")} disabled={!sendable} onClick={() => sendDraft(row, onMutate)} title={sendTitle}><RiSendPlaneLine className="size-4" aria-hidden="true" />Send</button>
+      <button type="button" className={cn(primaryButtonClass, "h-8")} disabled={!sendable} onClick={() => sendDraft(row, onMutate)} title={sendTitle}><RiSendPlaneLine className="size-4" aria-hidden="true" />{sendLabel}</button>
       <button type="button" className={cn(secondaryButtonClass, "h-8")} disabled={!sendable} onClick={() => setSendCloseOpen(true)} title="Send this draft as written, then close the lead">Send and close</button>
     </>}
     >
@@ -1101,7 +1104,7 @@ function ActionRow({ action, categories, busy, editing, pipeline, columns, dealF
         </div> : row.dueMeeting ? <MeetingOutcomeTools recordId={id} meeting={row.dueMeeting} busy={busy} leadName={row.name} onDone={onRefresh} /> : row.wantsWhatsappGroup ? <WhatsappGroupRowTools recordId={id} name={row.name} busy={busy} onMutate={onMutate} onDone={onRefresh} /> : draftPreview}
         {editable && !editing && <div data-row-tools className="pointer-events-none absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-1 rounded-lg bg-bg-white-0 p-1 opacity-0 shadow-regular-md ring-1 ring-inset ring-stroke-soft-200 transition-opacity group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-focus-within/row:pointer-events-auto group-focus-within/row:opacity-100">
           <Button.Root variant="neutral" mode="ghost" size="xxsmall" onClick={onToggleEdit} aria-label={`Edit the draft to ${row.name}`} title="Edit the draft here"><Button.Icon as={RiPencilLine} /></Button.Root>
-          <Button.Root variant="primary" mode="filled" size="xxsmall" disabled={!sendable} onClick={() => sendDraft(row, onMutate)} aria-label={`Send the draft to ${row.name}`} title={sendTitle}><Button.Icon as={RiSendPlaneFill} />Send</Button.Root>
+          <Button.Root variant="primary" mode="filled" size="xxsmall" disabled={!sendable} onClick={() => sendDraft(row, onMutate)} aria-label={`Send the draft to ${row.name}`} title={sendTitle}><Button.Icon as={RiSendPlaneFill} />{sendLabel}</Button.Root>
         </div>}
       </Table.Cell>;
       case "sequence": return <Table.Cell key={key} className="px-3 py-3"><SequenceSummary row={row} action={action} /></Table.Cell>;
@@ -1328,7 +1331,9 @@ export function ActionCard({ action, categories, now, busy, onOpen, onMutate, on
     if (window.getSelection()?.toString()) return;
     onOpen();
   };
-  const sendTitle = sendable ? "Send this draft as written" : "This draft cannot be sent as-is; edit it first";
+  const needsApproval = useSendNeedsApproval();
+  const sendLabel = needsApproval ? "Request approval" : "Send";
+  const sendTitle = !sendable ? "This draft cannot be sent as-is; edit it first" : needsApproval ? "A reviewer approves this draft before it goes out" : "Send this draft as written";
   // Off the queue (pipeline Waiting / Exhausted) the chip names what the
   // record is waiting for rather than a due action it does not have.
   const chipRow = row.stage === "needs_action" ? row : { ...row, dueLabel: row.actionText };
@@ -1418,7 +1423,7 @@ export function ActionCard({ action, categories, now, busy, onOpen, onMutate, on
         onActivate={onOpen}
         actions={editable && <>
           <Link href={href} className={cn(secondaryButtonClass, "h-8")}>Open to edit</Link>
-          <button type="button" className={cn(primaryButtonClass, "h-8")} disabled={!sendable} onClick={() => sendDraft(row, onMutate)} title={sendTitle}><RiSendPlaneLine className="size-4" aria-hidden="true" />Send</button>
+          <button type="button" className={cn(primaryButtonClass, "h-8")} disabled={!sendable} onClick={() => sendDraft(row, onMutate)} title={sendTitle}><RiSendPlaneLine className="size-4" aria-hidden="true" />{sendLabel}</button>
         </>}
       >
         <p className="line-clamp-2 text-paragraph-xs text-text-sub-600">{row.draftReply}</p>
@@ -1427,7 +1432,7 @@ export function ActionCard({ action, categories, now, busy, onOpen, onMutate, on
         <DraftStateLabel state={row.draftState} className="min-w-0 truncate" />
         {editable && <div data-row-tools className="flex shrink-0 items-center gap-1">
           <Button.Root variant="neutral" mode="stroke" size="xxsmall" asChild><Link href={href} aria-label={`Open ${row.name} to edit the draft`}><Button.Icon as={RiPencilLine} />Edit</Link></Button.Root>
-          <Button.Root variant="primary" mode="filled" size="xxsmall" disabled={!sendable} onClick={() => sendDraft(row, onMutate)} aria-label={`Send the draft to ${row.name}`} title={sendTitle}><Button.Icon as={RiSendPlaneFill} />Send</Button.Root>
+          <Button.Root variant="primary" mode="filled" size="xxsmall" disabled={!sendable} onClick={() => sendDraft(row, onMutate)} aria-label={`Send the draft to ${row.name}`} title={sendTitle}><Button.Icon as={RiSendPlaneFill} />{sendLabel}</Button.Root>
         </div>}
       </div>
     </div>

@@ -555,7 +555,7 @@ async function runOrganization(summary: AutoFollowUpRunSummary, now: Date, send:
         // One key per draft revision: a retry of the same text replays, never resends.
         idempotencyKey: `crm-auto-follow-up:${candidate.draftId}:${candidate.revision}`,
         requestId: randomUUID(),
-        actorType: "system",
+        sender: { kind: "system" },
       }, { send });
       await slot.afterSend?.();
       summary.sent += 1;

@@ -29,7 +29,7 @@ import * as Tooltip from "@/components/alignui/tooltip";
 import { SETTINGS_HOME } from "@/components/settings/settingsNav";
 import { CommandPalette } from "@/components/nav/CommandPalette";
 import { ThemeToggleButton } from "@/components/theme/ThemeSwitch";
-import { activeHref, activeHrefFrom, isOpenedFromPage, NAV_FOOTER, NAV_SECTIONS, type NavBadges, type NavEntry, type NavGroup, type NavLink } from "@/components/nav/navConfig";
+import { activeHref, activeHrefFrom, isOpenedFromPage, NAV_FOOTER, NAV_SECTIONS, NAV_BADGES_CHANGED, type NavBadges, type NavEntry, type NavGroup, type NavLink } from "@/components/nav/navConfig";
 import { requestOpenView, useFunnelViewList } from "@/components/crm/funnelViewEvents";
 import { VIEW_ICONS } from "@/components/crm/viewIcons";
 import { viewIconKey } from "@/lib/crm/boardViews";
@@ -44,7 +44,7 @@ import { cn } from "@/utils/cn";
  * the workspace card. Collapses to an icon rail; groups then open as a menu.
  *
  * Badges are live (GET /api/nav/badges): refreshed on navigation and every
- * minute while the tab is visible.
+ * minute while the tab is visible, or at once on NAV_BADGES_CHANGED.
  */
 
 const COLLAPSED_KEY = "agentsdr-sidebar-collapsed";
@@ -83,9 +83,11 @@ function useBadges(pathname: string): NavBadges | null {
   useEffect(() => {
     const id = window.setInterval(load, 60_000);
     document.addEventListener("visibilitychange", load);
+    window.addEventListener(NAV_BADGES_CHANGED, load);
     return () => {
       window.clearInterval(id);
       document.removeEventListener("visibilitychange", load);
+      window.removeEventListener(NAV_BADGES_CHANGED, load);
     };
   }, [load]);
   return badges;

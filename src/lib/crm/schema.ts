@@ -1,3 +1,4 @@
+import type { ApprovalContent } from "./approvalRules";
 import type { CrmCloseOutcome } from "./closeReasons";
 import type { CrmDraftMeetingAction } from "./calendar";
 import type { MeetingAnswer } from "./meetingAnswerRules";
@@ -1162,6 +1163,56 @@ export const crmSendAttempts = pgTable(
     check(
       "crm_send_attempts_reconciliation_chk",
       sql`${table.status} <> 'reconciled' OR (${table.reconciledAt} IS NOT NULL AND length(btrim(${table.reconciliationNote})) > 0)`,
+    ),
+  ],
+);
+
+export type CrmDraftApprovalStatus = "pending" | "approved" | "rejected" | "changes_requested" | "cancelled";
+
+/**
+ * One request to send a draft, and what the reviewer decided
+ * (src/lib/crm/approvals.server.ts). `content` is what the reviewer saw —
+ * text, recipients and account — and `contentHash` its fingerprint, checked
+ * again at the send: any difference and the approval no longer counts.
+ * `cancelled` = the draft was changed or discarded after the request.
+ * Created by scripts/create-crm-draft-approvals.ts.
+ */
+export const crmDraftApprovals = pgTable(
+  "crm_draft_approvals",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    draftId: uuid("draft_id").notNull(),
+    revision: integer("revision").notNull(),
+    contentHash: text("content_hash").notNull(),
+    content: jsonb("content").$type<ApprovalContent>().notNull(),
+    /** "Send and close": how to close the lead once the approved message is out. */
+    close: jsonb("close").$type<{ outcome: CrmCloseOutcome; reason: string } | null>(),
+    status: text("status").notNull().default("pending").$type<CrmDraftApprovalStatus>(),
+    /** Null when an API key or AI assistant without a person asked. */
+    requestedByUserId: uuid("requested_by_user_id"),
+    requestedByName: text("requested_by_name").notNull(),
+    decidedByUserId: uuid("decided_by_user_id"),
+    decidedByName: text("decided_by_name"),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    note: text("note"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.draftId],
+      foreignColumns: [crmDrafts.id],
+      name: "crm_draft_approvals_draft_fk",
+    }).onDelete("restrict"),
+    uniqueIndex("crm_draft_approvals_one_pending_uq")
+      .on(table.draftId)
+      .where(sql`${table.status} = 'pending'`),
+    index("crm_draft_approvals_draft_created_idx").on(table.draftId, table.createdAt),
+    index("crm_draft_approvals_status_idx").on(table.status, table.createdAt),
+    check("crm_draft_approvals_status_chk", sql`${table.status} IN ('pending', 'approved', 'rejected', 'changes_requested', 'cancelled')`),
+    check(
+      "crm_draft_approvals_decision_chk",
+      sql`${table.status} NOT IN ('approved', 'rejected', 'changes_requested') OR (${table.decidedAt} IS NOT NULL AND ${table.decidedByUserId} IS NOT NULL)`,
     ),
   ],
 );

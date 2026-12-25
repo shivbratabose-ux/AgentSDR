@@ -118,6 +118,7 @@ export const INHERITED: Readonly<Record<string, string>> = {
   crm_sequence_step_runs: "crm_sequence_runs",
   crm_drafts: "crm_records",
   crm_send_attempts: "crm_drafts",
+  crm_draft_approvals: "crm_drafts",
   crm_knowledge_document_versions: "crm_knowledge_documents",
   crm_draft_knowledge_citations: "crm_drafts",
   crm_messages: "crm_leads",

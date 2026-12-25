@@ -4,6 +4,7 @@ import { parseUuid, readCrmJson } from "@/lib/crm/categories";
 import { requireCrmMutationContext } from "@/lib/crm/http";
 import { addWhatsappGroupMembers } from "@/lib/calls/groups.server";
 import { runInOrganization } from "@/lib/tenancy/scope";
+import { requireReviewerWhileApprovalOn } from "@/lib/crm/approvals.server";
 
 /**
  * POST /api/crm/records/:id/whatsapp-group/members (AddWhatsappGroupMembersRequest)
@@ -15,6 +16,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const ctx = await requireCrmMutationContext(request);
     return await runInOrganization(ctx.organizationId, async () => {
       const recordId = parseUuid((await params).id, "record id");
+      await requireReviewerWhileApprovalOn(ctx, "add people to a WhatsApp group");
       return Response.json(await addWhatsappGroupMembers(recordId, await readCrmJson(request)));
     });
   } catch (error) {

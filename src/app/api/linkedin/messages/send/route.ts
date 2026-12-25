@@ -6,11 +6,14 @@ import { type NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { createManualDraft } from "@/lib/crm/operations";
 import { isPersonDoNotContact } from "@/lib/crm/policies";
-import { sendDraft } from "@/lib/crm/send";
+import { authContextErrorResponse } from "@/lib/auth/context";
+import { sendOrRequestApproval } from "@/lib/crm/approvalDecisions.server";
+import { personSender, requireReviewerWhileApprovalOn } from "@/lib/crm/approvals.server";
 import { people } from "@/lib/leads/schema";
 import { normalizeLinkedinSlug } from "@/lib/leads/identity";
 import { findCrmConversationForConnection } from "@/lib/linkedin/messages/crmContext.server";
 import {
+  InboxSendAwaitingApproval,
   InboxSendError,
   sendFromLinkedinInbox,
 } from "@/lib/linkedin/messages/sendFromInbox";
@@ -19,7 +22,7 @@ import { sendMessage } from "@/services/unipile.service";
 import { currentOrganizationId, inOrg } from "@/lib/tenancy/scope";
 
 export async function POST(request: NextRequest) {
-  return withLinkedinOrg(request, async () => {
+  return withLinkedinOrg(request, async (ctx) => {
     try {
       const body = await request.json();
       const idempotencyKey = request.headers.get("idempotency-key")?.trim() || randomUUID();
@@ -51,12 +54,14 @@ export async function POST(request: NextRequest) {
               conversationId: conversation.id,
               bodyText: text,
             });
-            const attempt = await sendDraft({
+            const { attempt } = await sendOrRequestApproval({
               draftId: draft.id,
               revision: draft.revision,
               idempotencyKey: crmIdempotencyKey,
               requestId: randomUUID(),
+              sender: personSender(ctx),
             });
+            if (!attempt) throw new InboxSendAwaitingApproval();
             return {
               id: `crm:${attempt.id}`,
               type: "CUSTOM_SENT" as const,
@@ -65,7 +70,10 @@ export async function POST(request: NextRequest) {
               createdAt: new Date().toISOString(),
             };
           },
-          sendThroughLinkedin: (chatId, text) => sendMessage(chatId, text),
+          sendThroughLinkedin: async (chatId, text) => {
+            await requireReviewerWhileApprovalOn(ctx, "message someone who has no CRM conversation yet");
+            return sendMessage(chatId, text);
+          },
           saveNativeMessage: async ({ connection, text, providerMessageId }) => {
             const [message] = await db.insert(messages).values({
               organizationId: currentOrganizationId(),
@@ -89,6 +97,11 @@ export async function POST(request: NextRequest) {
       );
       return NextResponse.json({ message });
     } catch (error) {
+      if (error instanceof InboxSendAwaitingApproval) {
+        return NextResponse.json({ message: null, awaitingApproval: true });
+      }
+      const denied = authContextErrorResponse(error);
+      if (denied) return denied;
       if (error instanceof InboxSendError) {
         return NextResponse.json({ error: error.message }, { status: error.status });
       }

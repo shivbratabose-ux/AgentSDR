@@ -25,7 +25,10 @@ import { appendCrmEvent } from "./events";
 import { isEmailDoNotContact, isPersonDoNotContact } from "./policies";
 import { CrmConfigurationValidationError } from "./categories";
 import { isSuppressed } from "@/lib/outreach/suppression";
-import { dedupeAddresses, normalizeEmail, type EmailAddress } from "@/lib/email/recipients";
+import type { EmailAddress } from "@/lib/email/recipients";
+import type { CrmSender } from "./approvalRules";
+import { authorizeSendInTransaction, precheckSend } from "./approvals.server";
+import { draftRecipients } from "./draftEnvelope";
 import {
   CrmConflictError,
   CrmNotFoundError,
@@ -57,6 +60,8 @@ import {
   scheduleNextSequenceStepInTransaction,
 } from "./sequences";
 import { workflowStateAfterOffScriptSend } from "./manualOutbound";
+
+export { resolveExtraRecipients } from "./draftEnvelope";
 
 export type NormalizedCrmSendResult = {
   provider: "gmail" | "unipile";
@@ -125,19 +130,6 @@ export function buildThreadHeaders(
     unique.push(id);
   }
   return { inReplyTo, references: unique.slice(-MAX_REFERENCES) };
-}
-
-/** Cc/Bcc for the send: valid unique addresses minus the lead (the To) and our own mailbox. */
-export function resolveExtraRecipients(
-  input: { ccEmails?: readonly string[]; bccEmails?: readonly string[] },
-  exclude: { recipient: string | null; mailbox: string | null },
-): { cc: string[]; bcc: string[] } {
-  const skip = [exclude.recipient, exclude.mailbox].filter((v): v is string => Boolean(v));
-  const toList = (list: readonly string[] | undefined): EmailAddress[] =>
-    (list ?? []).map((email) => ({ email: normalizeEmail(email), name: null }));
-  const cc = dedupeAddresses(toList(input.ccEmails), skip).map((a) => a.email);
-  const bcc = dedupeAddresses(toList(input.bccEmails), [...skip, ...cc]).map((a) => a.email);
-  return { cc, bcc };
 }
 
 /** The addresses as actually sent, in the shape stored on message `raw`. */
@@ -255,7 +247,7 @@ async function prepareSend(tx: CrmTransaction, input: {
   revision: number;
   idempotencyKey: string;
   requestId: string;
-  actorType?: CrmSendActorType;
+  sender: CrmSender;
   actorRef?: string | null;
   ccEmails?: string[];
   bccEmails?: string[];
@@ -336,24 +328,24 @@ async function prepareSend(tx: CrmTransaction, input: {
   }
   // The draft's own To/Cc (a hand-off to a new point of contact) plus any
   // Cc/Bcc the sender added.
-  const recipientEmail = draft.channel === "email" && draft.toEmail ? draft.toEmail : person.email;
+  const { recipientEmail, recipientPhone, ...extras } = draftRecipients({
+    draft, person, conversation, ccEmails: input.ccEmails, bccEmails: input.bccEmails,
+  });
   const redirected = Boolean(recipientEmail && person.email && recipientEmail.toLowerCase() !== person.email.toLowerCase());
   if (redirected && recipientEmail) {
     if (await isSuppressed(recipientEmail)) throw new CrmConflictError(`${recipientEmail} is on the suppression list`);
     if (await isEmailDoNotContact(tx, recipientEmail)) throw new CrmConflictError(`${recipientEmail} is marked Do Not Contact`);
   }
-  const extras = draft.channel === "email"
-    ? resolveExtraRecipients(
-        { ccEmails: [...(draft.ccEmails ?? []), ...(input.ccEmails ?? [])], bccEmails: input.bccEmails },
-        { recipient: recipientEmail, mailbox: conversation.accountRef },
-      )
-    : { cc: [], bcc: [] };
   for (const address of [...extras.cc, ...extras.bcc]) {
     if (await isSuppressed(address)) throw new CrmConflictError(`${address} is on the suppression list; remove it from Cc/Bcc to send`);
     if (await isEmailDoNotContact(tx, address)) throw new CrmConflictError(`${address} is marked Do Not Contact; remove it from Cc/Bcc to send`);
   }
   let draftText = draft.editedBodyText?.trim() || draft.aiBodyText?.trim() || "";
   if (!draftText) throw new CrmConflictError("Draft has no sendable body");
+  // Everything about who it goes to and what it says is known: may it go out?
+  const approval = await authorizeSendInTransaction(tx, {
+    draft, record, sender: input.sender, ccEmails: input.ccEmails, bccEmails: input.bccEmails,
+  });
   // {{meeting_link}} becomes the join link of the meeting this draft just
   // booked (performDraftMeetingAction ran before this transaction).
   let draftHtml = draft.editedBodyHtml ?? draft.aiBodyHtml;
@@ -387,7 +379,7 @@ async function prepareSend(tx: CrmTransaction, input: {
     providerContactId: conversation.providerContactId,
     recipientEmail,
     ...(redirected ? { threadContactEmail: person.email } : {}),
-    recipientPhone: draft.channel === "whatsapp" ? person.phone : null,
+    recipientPhone,
     subject: draft.subject,
     bodyText,
     bodyHtml,
@@ -395,6 +387,7 @@ async function prepareSend(tx: CrmTransaction, input: {
     ...(draft.channel === "email" ? { ccEmails: extras.cc, bccEmails: extras.bcc, references: thread.references } : {}),
   };
   const provider = crmChannelSendProvider(draft.channel);
+  const actorType: CrmSendActorType = input.sender.kind === "system" ? "system" : "authenticated_operator";
   const [attempt] = existingAttempt
     ? await tx.update(crmSendAttempts).set({
         status: "sending", requestId: input.requestId, provider, accountRef: conversation.accountRef,
@@ -404,7 +397,7 @@ async function prepareSend(tx: CrmTransaction, input: {
         draftId: draft.id,
         idempotencyKey: input.idempotencyKey,
         status: "sending",
-        actorType: input.actorType ?? "authenticated_operator",
+        actorType,
         requestId: input.requestId,
         provider,
         accountRef: conversation.accountRef,
@@ -414,9 +407,9 @@ async function prepareSend(tx: CrmTransaction, input: {
   await tx.update(crmDrafts).set({ status: "sending", updatedAt: new Date() }).where(eq(crmDrafts.id, draft.id));
   await appendCrmEvent(tx, {
     personId: record.personId, crmRecordId: record.id, pipelineId: record.pipelineId,
-    eventType: "message.sending", actorType: input.actorType ?? "authenticated_operator", actorRef: input.actorRef,
+    eventType: "message.sending", actorType, actorRef: input.actorRef,
     toData: { draftId: draft.id, sendAttemptId: attempt.id },
-    meta: { idempotencyKey: input.idempotencyKey, requestId: input.requestId },
+    meta: { idempotencyKey: input.idempotencyKey, requestId: input.requestId, ...(approval ?? {}) },
     contextVersion: record.contextVersion,
   });
   return { attemptId: attempt.id, draftId: draft.id, personId: record.personId, request };
@@ -756,12 +749,19 @@ export async function sendDraft(input: {
   revision: number;
   idempotencyKey: string;
   requestId: string;
-  /** "system" only for the automatic follow-up sender; a person's send is the default. */
-  actorType?: CrmSendActorType;
+  /**
+   * Who is sending, which decides whether it needs a reviewer first
+   * (approvalRules.ts): personSender(ctx) in a route, "system" only for the
+   * automatic follow-up sender.
+   */
+  sender: CrmSender;
   actorRef?: string | null;
   ccEmails?: string[];
   bccEmails?: string[];
 }, dependencies: { send?: CrmSendAdapter } = {}) {
+  // Approval is checked with the send itself (prepareSend); a draft with a
+  // meeting is checked here too, so nothing is booked for a refused send.
+  await precheckSend(input);
   // The draft's meeting is made on Cal.com first: if Cal.com refuses, this
   // throws and nothing is sent, so a message never confirms a meeting that
   // does not exist. Done once per draft, even across retried sends.

@@ -1510,6 +1510,30 @@ CREATE TABLE public.crm_conversations (
 );
 
 --
+-- Name: crm_draft_approvals; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.crm_draft_approvals (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    draft_id uuid NOT NULL,
+    revision integer NOT NULL,
+    content_hash text NOT NULL,
+    content jsonb NOT NULL,
+    close jsonb,
+    status text DEFAULT 'pending'::text NOT NULL,
+    requested_by_user_id uuid,
+    requested_by_name text NOT NULL,
+    decided_by_user_id uuid,
+    decided_by_name text,
+    decided_at timestamp with time zone,
+    note text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT crm_draft_approvals_decision_chk CHECK (((status <> ALL (ARRAY['approved'::text, 'rejected'::text, 'changes_requested'::text])) OR ((decided_at IS NOT NULL) AND (decided_by_user_id IS NOT NULL)))),
+    CONSTRAINT crm_draft_approvals_status_chk CHECK ((status = ANY (ARRAY['pending'::text, 'approved'::text, 'rejected'::text, 'changes_requested'::text, 'cancelled'::text])))
+);
+
+--
 -- Name: crm_draft_knowledge_citations; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3687,6 +3711,13 @@ ALTER TABLE ONLY public.crm_conversations
     ADD CONSTRAINT crm_conversations_pkey PRIMARY KEY (id);
 
 --
+-- Name: crm_draft_approvals crm_draft_approvals_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.crm_draft_approvals
+    ADD CONSTRAINT crm_draft_approvals_pkey PRIMARY KEY (id);
+
+--
 -- Name: crm_draft_knowledge_citations crm_draft_knowledge_citations_pk; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4929,6 +4960,24 @@ CREATE UNIQUE INDEX crm_conversations_provider_thread_person_uq ON public.crm_co
 --
 
 CREATE INDEX crm_conversations_record_idx ON public.crm_conversations USING btree (crm_record_id);
+
+--
+-- Name: crm_draft_approvals_draft_created_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX crm_draft_approvals_draft_created_idx ON public.crm_draft_approvals USING btree (draft_id, created_at);
+
+--
+-- Name: crm_draft_approvals_one_pending_uq; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX crm_draft_approvals_one_pending_uq ON public.crm_draft_approvals USING btree (draft_id) WHERE (status = 'pending'::text);
+
+--
+-- Name: crm_draft_approvals_status_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX crm_draft_approvals_status_idx ON public.crm_draft_approvals USING btree (status, created_at);
 
 --
 -- Name: crm_drafts_auto_send_idx; Type: INDEX; Schema: public; Owner: -
@@ -6638,6 +6687,13 @@ ALTER TABLE ONLY public.crm_conversations
 
 ALTER TABLE ONLY public.crm_conversations
     ADD CONSTRAINT crm_conversations_record_person_fk FOREIGN KEY (crm_record_id, person_id) REFERENCES public.crm_records(id, person_id) ON DELETE RESTRICT;
+
+--
+-- Name: crm_draft_approvals crm_draft_approvals_draft_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.crm_draft_approvals
+    ADD CONSTRAINT crm_draft_approvals_draft_fk FOREIGN KEY (draft_id) REFERENCES public.crm_drafts(id) ON DELETE RESTRICT;
 
 --
 -- Name: crm_draft_knowledge_citations crm_draft_knowledge_citations_draft_fk; Type: FK CONSTRAINT; Schema: public; Owner: -

@@ -7,6 +7,7 @@ import * as Button from "@/components/alignui/button";
 import * as Checkbox from "@/components/alignui/checkbox";
 import * as Input from "@/components/alignui/input";
 import * as Select from "@/components/alignui/select";
+import * as Switch from "@/components/alignui/switch";
 import { Frame, FramePanel } from "@/components/analytics/kit/Frame";
 import { Callout, FieldRow } from "@/components/settings/SettingsKit";
 import { timeInputClass } from "@/components/outreach/WorkingHoursModal";
@@ -41,6 +42,8 @@ function describeDefault(rule: Rule): string {
     case "timezone":
     case "time":
       return rule.default;
+    case "toggle":
+      return rule.default ? "on" : "off";
   }
 }
 
@@ -312,6 +315,9 @@ export function ChannelRulesForm({
                       onChange={(e) => set(rule.key, e.target.value)}
                       className={cn(timeInputClass, "w-28", error && "ring-error-base")}
                     />
+                  )}
+                  {rule.kind === "toggle" && (
+                    <Switch.Root id={id} checked={value === true} disabled={!canEdit} onCheckedChange={(on) => set(rule.key, on)} />
                   )}
                   {rule.kind === "country" && (
                     <div className="w-full text-left">

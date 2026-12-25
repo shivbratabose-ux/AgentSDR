@@ -1,0 +1,53 @@
+---
+title: "Approvals"
+description: "Have a reviewer approve each message before it reaches a lead, tied to that exact text and recipient."
+icon: "shield-check"
+---
+
+With approval on, a message written by a member (or by the AI for them) goes to **Approvals** instead of to the lead. An owner, admin or reviewer reads it there and decides. With approval off, which is how every organization starts, messages go out when someone presses **Send**.
+
+## Switch it on
+
+An owner or admin opens **Settings → General**, switches on **Approve messages before they are sent** and saves. It applies from the next send.
+
+Give people who should approve but not manage the workspace the **Reviewer** role in **Settings → Members**. Reviewers can do everything a member can, and approve.
+
+## Ask for approval
+
+Write or edit the draft as usual. For a member the button reads **Request approval**. The draft then shows that it is waiting, and later what the reviewer decided and why.
+
+Editing the draft, or a new reply from the lead, cancels the request. Ask again once the new version is ready.
+
+## Decide
+
+**Approvals** in the sidebar lists what is waiting, oldest first, with a count for reviewers. Each message shows who asked, the lead's latest message, the channel, the sender, every recipient and the exact content.
+
+| Decision | What happens |
+| --- | --- |
+| **Approve and send** | The message is sent at once. If sending fails, the page says why and the approval stays recorded. |
+| **Request changes** | The draft goes back with your note. For a draft the AI wrote, it can rewrite it from the note and queue the new version. |
+| **Reject** | The draft is discarded, with your reason. Nothing is sent. |
+
+An approval covers that content and those recipients only: text, subject, To, Cc, Bcc, sending account and any meeting it books. If any of it changed since the request, approving is refused and a new request is needed.
+
+The **Decided** tab keeps the last 100 decisions. Every request and decision is also on the lead's activity.
+
+## What else needs a reviewer
+
+These reach leads without a draft to read first, so while approval is on only a reviewer can do them:
+
+- type straight into a WhatsApp chat, or message someone on LinkedIn who has no CRM conversation yet
+- start a campaign on any channel, or change one that is running (pausing is always allowed)
+- have the AI call a lead, or message a lead from the dialer
+- create a WhatsApp group with a lead, or add people to it
+- switch on automatic sending for a sequence, or publish one that has it on
+
+## What goes out without a new approval
+
+- Messages of a campaign a reviewer started, including to leads added to it later.
+- Automatic follow-ups of a sequence that has automatic sending on. If someone edits or rewrites one of these drafts first, that version needs approval.
+- Messages a reviewer sends themselves. They are recorded as approved by that person.
+
+<Note>
+AI assistants connected over [MCP](/mcp) can ask for approval and see where it stands, but can never approve, whoever they are connected as.
+</Note>

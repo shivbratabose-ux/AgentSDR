@@ -1,3 +1,5 @@
+import { isAuthContextError } from "@/lib/auth/context";
+import { requireReviewerWhileApprovalOn } from "@/lib/crm/approvals.server";
 import { NextRequest, NextResponse } from "next/server";
 import { withLinkedinOrg } from "@/lib/linkedin/organizations.server";
 import { and, count, desc, eq, inArray, sql } from "drizzle-orm";
@@ -156,7 +158,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
 }
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  return withLinkedinOrg(req, async () => {
+  return withLinkedinOrg(req, async (ctx) => {
     const { id } = await params;
     try {
       const { name, description, linkedinAccountIds, status, priority, invitationMessage, acceptanceMessage, followUp1Message, followUp2Message, followUp3Message } = await req.json();
@@ -164,6 +166,10 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       const [existingCampaign] = await db.select().from(campaigns).where(and(inOrg(campaigns), eq(campaigns.id, id))).limit(1);
       if (!existingCampaign) {
         return NextResponse.json({ ok: false, error: "Campaign not found" }, { status: 404 });
+      }
+      // Pausing is always allowed; starting one, or changing it while it runs, reaches leads.
+      if (status === "ACTIVE" || (existingCampaign.status === "ACTIVE" && status !== "PAUSED")) {
+        await requireReviewerWhileApprovalOn(ctx, "start a campaign or change a running one");
       }
       if (name !== undefined && (typeof name !== "string" || !name.trim())) {
         return NextResponse.json({ ok: false, error: "Name is required" }, { status: 400 });
@@ -287,6 +293,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
       return NextResponse.json({ ok: true, campaign: { ...campaign, accounts } });
     } catch (err) {
+      if (isAuthContextError(err)) throw err;
       return NextResponse.json({ ok: false, error: String(err) }, { status: 500 });
     }
   });

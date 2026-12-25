@@ -5,7 +5,8 @@ import { parseUuid, readCrmJson } from "@/lib/crm/categories";
 import { updateDraft } from "@/lib/crm/drafts";
 import { requireCrmMutationContext } from "@/lib/crm/http";
 import { createManualDraft } from "@/lib/crm/operations";
-import { sendDraft } from "@/lib/crm/send";
+import { sendOrRequestApproval } from "@/lib/crm/approvalDecisions.server";
+import { personSender } from "@/lib/crm/approvals.server";
 import { findCrmConversationForInboxContact } from "@/lib/inbox/crmContext.server";
 import { parseInboxReplyRequest } from "@/lib/inbox/replyRequest";
 import { runInOrganization } from "@/lib/tenancy/scope";
@@ -20,7 +21,8 @@ import { runInOrganization } from "@/lib/tenancy/scope";
  * string[] (reply-all); `to` is ignored, the contact is always the To. With `draftId` the
  * existing CRM draft is edited and sent; without it a manual draft is created
  * on the contact's CRM email conversation. Other keys (incl. to) are ignored.
- * Responds { attempt } on success; 404 when the contact has no active CRM
+ * Responds { attempt, approval } on success (approval set, attempt null, when
+ * the reply now waits for a reviewer instead); 404 when the contact has no active CRM
  * email conversation; 409 with the CRM's message on conflicts.
  */
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -58,15 +60,16 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         });
       }
 
-      const attempt = await sendDraft({
+      const { attempt, approval } = await sendOrRequestApproval({
         draftId: draft.id,
         revision: draft.revision,
         idempotencyKey,
         requestId,
         ccEmails: body.cc,
         bccEmails: body.bcc,
+        sender: personSender(ctx),
       });
-      return Response.json({ attempt });
+      return Response.json({ attempt, approval });
     });
   } catch (error) {
     return crmOperationErrorResponse(error);

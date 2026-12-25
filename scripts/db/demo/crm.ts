@@ -1444,7 +1444,7 @@ async function sendNow(env: Env, p: Plan, tEdit: Date | null, tSend: Date, actor
   }
   const sendAt = tSend;
   await phase(p, sendAt, () => sendDraft(
-    { draftId: draft!.id, revision: draft!.revision, idempotencyKey: `demo-send:${draft!.id}`, requestId: `demo-${draft!.id}`, actorRef: actor },
+    { draftId: draft!.id, revision: draft!.revision, idempotencyKey: `demo-send:${draft!.id}`, requestId: `demo-${draft!.id}`, sender: { kind: "person", userId: crypto.randomUUID(), name: actor ?? "Demo", canReview: true }, actorRef: actor },
     { send: sendStub(env, p, sendAt) },
   ));
   await fixSchedule(env.ctx, p.reply.recordId, sendAt);

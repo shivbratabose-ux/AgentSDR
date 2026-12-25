@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { resolveDayEnd } from "@/lib/crm/taskView";
 import { authContextErrorResponse, withOrgContext } from "@/lib/auth/context";
 import { db } from "@/lib/db";
+import { canReview, countWaitingApprovals } from "@/lib/crm/approvals.server";
 import { crmActionableSql } from "@/lib/crm/actionGroups.server";
 import { currentOrganizationId } from "@/lib/tenancy/scope";
 import type { NavBadges } from "@/components/nav/navConfig";
@@ -39,9 +40,11 @@ export async function GET(request: Request) {
         (SELECT count(*) FROM outreach_mailboxes WHERE organization_id = ${org} AND status = 'failed')::int
           + (SELECT count(*) FROM "LinkedInAccount" WHERE "organizationId" = ${org} AND status = 'DISCONNECTED')::int
           + (SELECT count(*) FROM whatsapp_accounts WHERE organization_id = ${org} AND status <> 'connected')::int AS accounts`);
+    const approvalsWaiting = canReview(ctx) ? await countWaitingApprovals() : 0;
     const n = (v: unknown) => Number(v ?? 0) || 0;
     const body: NavBadges = {
       actionRequired: n(row?.action_required),
+      approvalsWaiting,
       myTasksDue: n(row?.my_tasks_due),
       whatsappUnread: n(row?.whatsapp_unread),
       draftsAwaitingReview: n(row?.drafts),

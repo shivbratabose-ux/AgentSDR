@@ -6,7 +6,8 @@ import { parseSendClose } from "@/lib/crm/closeReasons";
 import { updateDraft } from "@/lib/crm/drafts";
 import { requireCrmMutationContext, requireIdempotencyKey } from "@/lib/crm/http";
 import { parseExtraRecipients } from "@/lib/inbox/replyRequest";
-import { sendDraft } from "@/lib/crm/send";
+import { sendOrRequestApproval } from "@/lib/crm/approvalDecisions.server";
+import { personSender } from "@/lib/crm/approvals.server";
 import { closeAfterSend } from "@/lib/crm/sendAndClose";
 import { runInOrganization } from "@/lib/tenancy/scope";
 
@@ -40,20 +41,22 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         bodyHtml: parseOptionalText(value.bodyHtml, "bodyHtml", 100_000),
       }) : null;
       marks.saved = Date.now() - started;
-      const attempt = await sendDraft({
+      const { attempt, approval } = await sendOrRequestApproval({
         draftId,
         revision: edited?.revision ?? originalRevision,
         idempotencyKey: requireIdempotencyKey(request.headers),
         requestId: request.headers.get("x-request-id")?.trim() || randomUUID(),
         ccEmails: extra.cc,
         bccEmails: extra.bcc,
+        sender: personSender(ctx),
+        close: sendClose.close,
       });
       marks.sent = Date.now() - started;
       if (marks.sent > SLOW_SEND_MS) console.warn("[crm] slow draft send", { draftId, ms: marks });
-      const close = sendClose.close
+      const close = sendClose.close && attempt
         ? await closeAfterSend({ draftId, attemptStatus: attempt.status, ...sendClose.close, actorRef: routeActorRef(ctx) })
         : null;
-      return Response.json({ attempt, close });
+      return Response.json({ attempt, close, approval });
     });
   } catch (error) {
     return crmOperationErrorResponse(error);

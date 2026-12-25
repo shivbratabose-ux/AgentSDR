@@ -135,6 +135,7 @@ async function runChannel(channel: "email" | "linkedin", sequenceId: string, sub
     revision: edited.revision,
     idempotencyKey: `crm-e2e-send-${channel}-${suffix}`,
     requestId: `request-${suffix}`,
+    sender: { kind: "person", userId: crypto.randomUUID(), name: "E2E", canReview: true },
   }, { send: sendAdapter });
   assert.equal(attempt.status, "sent");
   const [afterSend] = await db.select().from(crmRecords).where(eq(crmRecords.id, inbound.record.id)).limit(1);
@@ -151,6 +152,7 @@ async function runChannel(channel: "email" | "linkedin", sequenceId: string, sub
     revision: edited.revision,
     idempotencyKey: `crm-e2e-send-${channel}-${suffix}`,
     requestId: `request-replay-${suffix}`,
+    sender: { kind: "person", userId: crypto.randomUUID(), name: "E2E", canReview: true },
   }, { send: async () => { throw new Error("idempotent replay must not call provider"); } });
   assert.equal(replay.status, "sent");
   return { person, inbound, run, stepRuns };
@@ -244,6 +246,7 @@ async function main() {
     revision: uncertainDraft.revision,
     idempotencyKey: `crm-e2e-uncertain-${runToken}`,
     requestId: `uncertain-${runToken}`,
+    sender: { kind: "person", userId: crypto.randomUUID(), name: "E2E", canReview: true },
   }, { send: async () => { uncertainProviderCalls += 1; throw new Error("simulated network timeout after submission"); } }), /simulated network timeout/);
   const [uncertainAttempt] = await db.select().from(crmSendAttempts)
     .where(eq(crmSendAttempts.idempotencyKey, `crm-e2e-uncertain-${runToken}`)).limit(1);
@@ -253,6 +256,7 @@ async function main() {
     revision: uncertainDraft.revision,
     idempotencyKey: `crm-e2e-uncertain-${runToken}`,
     requestId: `uncertain-retry-${runToken}`,
+    sender: { kind: "person", userId: crypto.randomUUID(), name: "E2E", canReview: true },
   }, { send: async () => { uncertainProviderCalls += 1; return sendAdapter({} as never); } }), /reconcile it before retrying/);
   assert.equal(uncertainProviderCalls, 1, "uncertain delivery must never auto-retry");
   const reconciled = await reconcileDeliveryUncertain({
@@ -328,6 +332,7 @@ async function main() {
     revision: staleFollowup!.revision,
     idempotencyKey: `crm-e2e-stale-${runToken}`,
     requestId: `stale-${runToken}`,
+    sender: { kind: "person", userId: crypto.randomUUID(), name: "E2E", canReview: true },
   }, { send: async () => { staleProviderCalled = true; return sendAdapter({} as never); } }), /Cannot send a stale draft/);
   assert.equal(staleProviderCalled, false);
   await handleClassificationJob(await classificationJobFor(dncInbound.message.id), { complete: classifyInterested(subcategory.key) });

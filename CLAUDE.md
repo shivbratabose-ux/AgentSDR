@@ -333,7 +333,7 @@ auto_send_follow_ups`, off by default) hands its follow-up drafts to
 `src/lib/crm/autoFollowUps.ts` (`crm_drafts.auto_send_at`) instead of Action
 required. The platform job `crm-auto-follow-ups` (every 5 min, production
 only, `PAUSE_CRM_AUTOSEND`) sends at most one per sending account per run,
-oldest first, through `sendDraft` with actor `system`, and only inside the
+oldest first, through `sendDraft` with sender `system`, and only inside the
 account's hours and its `crmFollowUpGapMinutes` Sending rule (default 30).
 Email follow-ups share the mailbox's gap and daily limit with campaigns, and
 the campaign scheduler yields a mailbox's turn to a waiting follow-up. A draft
@@ -601,6 +601,32 @@ not shown in the thread, no promises to send later, confirm a proposed time
 instead of sending a booking link, no repeating a follow-up's ask) are not
 tied to any stage; stage-specific behaviour belongs in the sequence step's
 instructions or the organization's draft instructions.
+
+## Approvals: nothing reaches a lead that a reviewer did not read
+
+The general Sending rule `approvalRequired` (off by default) puts a member's
+messages in `/crm/approvals` until someone with `approvals:["review"]` (owner,
+admin, reviewer) decides. The gate is **inside** the send:
+`authorizeSendInTransaction` (`src/lib/crm/approvals.server.ts`), called by
+`prepareSend` with the draft and record locked, and `precheckSend` before a
+meeting is booked. So `sendDraft` REQUIRES a `sender`: `personSender(ctx)` in a
+route, `{ kind: "system" }` only for automatic follow-ups (which pass only an
+untouched, revision 1 draft), `{ kind: "assistant" }` over MCP, which is never a
+reviewer, whoever it is connected as. Routes behind a Send button call
+`sendOrRequestApproval`, which turns the refusal into a request.
+
+An approval is of a **fingerprint** (`approvalFingerprintText`): text, subject,
+every address, sending account, thread and meeting. Both the approval and the
+send take the recipients from `draftRecipients` (`draftEnvelope.ts`): add
+anything new that changes what goes out to `ApprovalContent`, or it can change
+after approval. Whatever bumps a draft's revision or discards it calls
+`cancelOpenApprovalsInTransaction`.
+
+Anything that reaches a lead WITHOUT a draft (a chat typed directly, starting or
+changing a running campaign, an AI call, a WhatsApp group, automatic sending)
+starts its route with `requireReviewerWhileApprovalOn(ctx, "...")`. A new one
+must too. Pausing stays open to everyone. Prove it with
+`scripts/e2e/crm-approvals.ts` on a disposable local database.
 
 ## Meetings and calls: Google Calendar and Fathom
 

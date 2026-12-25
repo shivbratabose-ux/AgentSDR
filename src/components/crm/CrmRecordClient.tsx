@@ -52,6 +52,8 @@ import { RecordBody } from "./CrmSkeletons";
 import { asList, asObject, crmFetch, displayName, errorMessage, formatDate, relativeDate } from "./crm-utils";
 import { ClassificationPicker, CLOSE_LEAD_SUCCESS, CloseLeadDialog, SEND_AND_CLOSE_SUCCESS, FollowUpDialog, followUpSuccessMessage, DraftMeetingChip, RegenerateDraftDialog, SendButtonContent, humanize } from "./ActionRowTools";
 import { ReferralCard } from "./ReferralCard";
+import { DraftApprovalNotice } from "./ApprovalsClient";
+import { sendNotice, useSendNeedsApproval } from "./useApprovalPolicy";
 import { DealFieldsCard } from "./DealFieldsCard";
 import { WhatsappGroupCard } from "./WhatsappGroupCard";
 import { daysInStage, isPastStaleLimit, stageAgeLabel, type CrmRecordDealFields, type DealFieldValues } from "@/lib/crm/dealFields";
@@ -112,6 +114,11 @@ const eventLabels: Record<string, string> = {
   "draft.generated": "Reply draft generated",
   "draft.edited": "Reply draft edited",
   "draft.discarded": "Reply draft discarded",
+  "approval.requested": "Approval requested",
+  "approval.approved": "Message approved",
+  "approval.rejected": "Message rejected",
+  "approval.changes_requested": "Reviewer asked for changes",
+  "approval.cancelled": "Approval request cancelled",
   "draft.failed": "Draft generation failed",
   "message.sending": "Message queued for delivery",
   "message.sent": "Message delivered",
@@ -211,7 +218,7 @@ export default function CrmRecordClient({ recordId, variant = "page" }: { record
       // "Send and close": the message went out, but the lead may still be open.
       const closeResult = asObject(asObject(result).close);
       const closeError = closeResult.closed === false ? String(closeResult.error ?? "unknown error") : "";
-      if (!closeError) setNotice(success);
+      if (!closeError) setNotice(sendNotice(result, success));
       // A list under the pop-up holding this record re-reads its row.
       announceRecordChanged(recordId);
       await load();
@@ -791,6 +798,8 @@ function ReplyComposer({ record, personEmail, draft, conversations, citations, u
   // From the click until the send and the reload after it finish: the button
   // shows a spinner and cannot be pressed twice.
   const [sending, setSending] = useState(false);
+  /** Counts send tries, so the approval notice is read again after each. */
+  const [approvalCheck, setApprovalCheck] = useState(0);
 
   useEffect(() => {
     setConversationId(String((conversations.find((item) => item.id === draft.conversationId) ?? conversations.find((item) => item.channel === record.activeChannel) ?? conversations[0])?.id ?? ""));
@@ -815,10 +824,11 @@ function ReplyComposer({ record, personEmail, draft, conversations, citations, u
   const revision = Number(draft.revision ?? 1);
   const ready = Boolean(body.trim() && (channel !== "email" || subject.trim()) && conversationId && !record.dnc && (!editingCurrentDraft || !stale));
   const requestSubject = channel === "email" ? subject : null;
+  const needsApproval = useSendNeedsApproval();
   const send = async () => {
     setSending(true);
     try { await onAction(`/drafts/${String(draft.id)}/send`, { subject: requestSubject, body, revision }, "POST", "Reply queued for sending"); }
-    finally { setSending(false); }
+    finally { setSending(false); setApprovalCheck((count) => count + 1); }
   };
 
   const changeConversation = (value: string) => {
@@ -840,6 +850,7 @@ function ReplyComposer({ record, personEmail, draft, conversations, citations, u
       <FramePanel className="flex min-h-0 flex-col overflow-hidden p-0 sm:p-0">
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 sm:p-5">
         {Boolean(record.dnc) && <InlineWarning tone="danger" title="Sending is blocked" detail="This person is marked as Do Not Contact. Clear that status before replying." />}
+        {editingCurrentDraft && <DraftApprovalNotice draftId={String(draft.id)} version={`${revision}:${String(draft.status)}:${approvalCheck}`} />}
         {editingCurrentDraft && draft.status === "failed" && <InlineWarning tone="danger" title="The draft could not be written" detail={text(draft.error, "Regenerate it, or write the reply yourself.")} />}
         {editingCurrentDraft && draft.status === "awaiting_review" && Boolean(draft.autoSendAt) && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-information-lighter p-3 ring-1 ring-inset ring-information-light">
@@ -899,7 +910,7 @@ function ReplyComposer({ record, personEmail, draft, conversations, citations, u
               {editingCurrentDraft ? <>
                 <RegenerateDraftDialog open={regenerateOpen} onOpenChange={setRegenerateOpen} onSubmit={async (feedback) => { await onAction(`/drafts/${String(draft.id)}/regenerate`, { feedback }, "POST", "Draft rewritten with your notes"); return true; }} />
                 <button type="button" disabled={!ready || sending} className={secondaryButtonClass} onClick={() => void onAction(`/drafts/${String(draft.id)}`, { subject: requestSubject, body, revision }, "PATCH", "Draft saved")}><RiSaveLine className="size-4" aria-hidden="true" />Save</button>
-                <button type="button" disabled={!ready || sending} aria-busy={sending || undefined} className={primaryButtonClass} onClick={() => void send()}><SendButtonContent sending={sending} label="Approve & send" /></button>
+                <button type="button" disabled={!ready || sending} aria-busy={sending || undefined} className={primaryButtonClass} onClick={() => void send()}><SendButtonContent sending={sending} label={needsApproval ? "Request approval" : "Approve & send"} /></button>
                 <button type="button" disabled={!ready || sending || stale} className={secondaryButtonClass} onClick={() => setSendCloseOpen(true)}>Send and close</button>
                 <CloseLeadDialog open={sendCloseOpen} onOpenChange={setSendCloseOpen} mode="send" name={displayName(record)} onConfirm={(outcome, reason) => onAction(`/drafts/${String(draft.id)}/send`, { subject: requestSubject, body, revision, close: { outcome, reason } }, "POST", SEND_AND_CLOSE_SUCCESS)} />
               </> : <button type="button" disabled={!ready} className={primaryButtonClass} onClick={() => void onAction(`/records/${String(record.id)}/draft`, { conversationId, subject: requestSubject, bodyText: body, bodyHtml: null }, "POST", "Draft created and ready for review")}><RiSaveLine className="size-4" aria-hidden="true" />Create draft</button>}

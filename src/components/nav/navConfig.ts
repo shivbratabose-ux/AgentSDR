@@ -45,9 +45,14 @@ import { SETTINGS_HOME, SETTINGS_NAV } from "@/components/settings/settingsNav";
  * `OPENED_FROM_PREFIXES`).
  */
 
+/** Dispatched on window by a page that just changed one of the counts. */
+export const NAV_BADGES_CHANGED = "agentsdr:nav-badges-changed";
+
 /** Live counts from GET /api/nav/badges. */
 export type NavBadges = {
   actionRequired: number;
+  /** Messages waiting for this person's approval; 0 for someone who cannot approve. */
+  approvalsWaiting: number;
   /** The signed-in person's open tasks due today or overdue. */
   myTasksDue: number;
   whatsappUnread: number;
@@ -101,6 +106,7 @@ export const NAV_SECTIONS: NavSection[] = [
     label: "CRM",
     entries: [
       link("/crm/actions", "Action required", RiTodoLine, { badge: "actionRequired", match: ["/crm/records"] }),
+      link("/crm/approvals", "Approvals", RiShieldCheckLine, { badge: "approvalsWaiting" }),
       {
         kind: "group",
         id: "funnel",

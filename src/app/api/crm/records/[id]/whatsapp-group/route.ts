@@ -5,6 +5,7 @@ import { parseUuid, readCrmJson } from "@/lib/crm/categories";
 import { requireCrmMutationContext } from "@/lib/crm/http";
 import { createRecordWhatsappGroup, loadRecordWhatsappGroup } from "@/lib/calls/groups.server";
 import { runInOrganization } from "@/lib/tenancy/scope";
+import { requireReviewerWhileApprovalOn } from "@/lib/crm/approvals.server";
 
 type Context = { params: Promise<{ id: string }> };
 
@@ -29,6 +30,7 @@ export async function POST(request: NextRequest, { params }: Context) {
     return await runInOrganization(ctx.organizationId, async () => {
       const recordId = parseUuid((await params).id, "record id");
       const body = await readCrmJson(request);
+      await requireReviewerWhileApprovalOn(ctx, "create a WhatsApp group with a lead");
       const result = await createRecordWhatsappGroup(recordId, body, { userId: ctx.userId, actorRef: routeActorRef(ctx) });
       return Response.json(result, { status: 201 });
     });

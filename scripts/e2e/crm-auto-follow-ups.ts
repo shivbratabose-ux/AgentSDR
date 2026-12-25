@@ -181,6 +181,7 @@ async function operatorSend(draftId: string) {
     revision: current.revision,
     idempotencyKey: `op-${crypto.randomUUID()}`,
     requestId: `op-${crypto.randomUUID()}`,
+    sender: { kind: "person", userId: crypto.randomUUID(), name: "E2E", canReview: true },
   }, { send: fakeSend });
 }
 

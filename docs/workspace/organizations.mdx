@@ -8,19 +8,20 @@ An organization is the workspace that owns all your data. This page covers who c
 
 ## Roles
 
-Every member has one of three roles. Roles control what a person can change; they never change what data a person can see, because everyone in an organization sees the same leads, campaigns and conversations.
+Every member has one of four roles. Roles control what a person can change; they never change what data a person can see, because everyone in an organization sees the same leads, campaigns and conversations.
 
-| Ability | Owner | Admin | Member |
-|---|---|---|---|
-| Use leads, campaigns, the CRM and Analytics | Yes | Yes | Yes |
-| Connect, edit and disconnect integrations (Unipile, Google Workspace, R2, enrichment keys) | Yes | Yes | No |
-| Change the OpenRouter connection and model choices | Yes | Yes | No |
-| Change sending rules | Yes | Yes | No |
-| Edit the organization's name, URL name and logo | Yes | Yes | No |
-| Invite people and cancel invitations | Yes | Yes | No |
-| Change roles and remove members | Yes | Yes | No |
-| Create, rename and delete teams, and manage team membership | Yes | Yes | No |
-| Promote someone to owner, or change or remove an owner | Yes | No | No |
+| Ability | Owner | Admin | Reviewer | Member |
+|---|---|---|---|---|
+| Use leads, campaigns, the CRM and Analytics | Yes | Yes | Yes | Yes |
+| [Approve messages](/crm/approvals) before they are sent, when your organization requires it | Yes | Yes | Yes | No |
+| Connect, edit and disconnect integrations (Unipile, Google Workspace, R2, enrichment keys) | Yes | Yes | No | No |
+| Change the OpenRouter connection and model choices | Yes | Yes | No | No |
+| Change sending rules | Yes | Yes | No | No |
+| Edit the organization's name, URL name and logo | Yes | Yes | No | No |
+| Invite people and cancel invitations | Yes | Yes | No | No |
+| Change roles and remove members | Yes | Yes | No | No |
+| Create, rename and delete teams, and manage team membership | Yes | Yes | No | No |
+| Promote someone to owner, or change or remove an owner | Yes | No | No | No |
 
 The last organization owner cannot be demoted or removed, and you cannot change your own role or remove yourself from the Members list. A member who is not an owner can leave an organization from **Settings**, **General**. Owners cannot leave.
 
@@ -45,7 +46,7 @@ Choose **Save changes**. Members see the fields but cannot edit them.
     Go to **Settings**, then **Members**.
   </Step>
   <Step title="Send the invitation">
-    Under **Invite someone**, enter the person's **Email**, pick a **Role** and choose **Send invite**. Admins can invite members and admins; only owners can invite another owner.
+    Under **Invite someone**, enter the person's **Email**, pick a **Role** and choose **Send invite**. Admins can invite members, reviewers and admins; only owners can invite another owner.
   </Step>
   <Step title="Share the link if needed">
     The invitation is emailed and expires after 7 days. It also appears under **Pending invitations**. If your instance has no email service, choose **Copy invite link** and send the link yourself. Choose **Cancel** to withdraw an invitation.

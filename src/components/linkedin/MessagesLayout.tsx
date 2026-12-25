@@ -28,6 +28,8 @@ import {
   type CrmCategoryOption,
 } from "@/components/crm/InboxCrmStrip";
 import { crmFetch, errorMessage } from "@/components/crm/crm-utils";
+import { sendNotice } from "@/components/crm/useApprovalPolicy";
+import { SENT_FOR_APPROVAL } from "@/lib/crm/approvalRules";
 import {
   ActiveFilterChips,
   CategoryChip,
@@ -512,10 +514,15 @@ export function MessagesLayout({
     if (!selected) return;
     const connId = selected.id;
     try {
-      await crmFetch(`/drafts/${draft.id}/send`, {
+      const result = await crmFetch(`/drafts/${draft.id}/send`, {
         method: "POST",
         body: JSON.stringify({ revision: draft.revision, body }),
       });
+      if (sendNotice(result, "")) {
+        void dialogs.alert({ title: "Sent for approval", description: SENT_FOR_APPROVAL });
+        await loadCrmContext(connId);
+        return;
+      }
       setActiveDraftId(null);
       // The CRM mirrors the sent message into the LinkedIn thread.
       await Promise.all([reloadThread(connId).catch(() => undefined), loadCrmContext(connId)]);
@@ -563,6 +570,9 @@ export function MessagesLayout({
               : c
           )
         );
+      } else if (data.awaitingApproval) {
+        void dialogs.alert({ title: "Sent for approval", description: SENT_FOR_APPROVAL });
+        void loadCrmContext(selected.id);
       } else {
         setText(body);
         void dialogs.alert({ title: "Could not send message", description: data.error, variant: "error" });

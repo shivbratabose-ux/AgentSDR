@@ -43,7 +43,9 @@ import { readStoredNotes } from "@/lib/meetings/notesRules";
 import { plainMeetingSummary } from "@/lib/crm/callHistory";
 import { describeMeetingAction } from "@/lib/crm/calendar";
 import { loadRecordWhatsappGroup } from "@/lib/calls/groups.server";
-import { sendDraft } from "@/lib/crm/send";
+import { sendOrRequestApproval } from "@/lib/crm/approvalDecisions.server";
+import { approvalRequired, listApprovals } from "@/lib/crm/approvals.server";
+import { APPROVAL_NOTE_MAX, SENT_FOR_APPROVAL } from "@/lib/crm/approvalRules";
 import { closeAfterSend } from "@/lib/crm/sendAndClose";
 import { snoozeSequence } from "@/lib/crm/sequences";
 import { getPrompt } from "@/lib/observability/langfuse";
@@ -407,6 +409,7 @@ export const CRM_TOOL_SCOPES = {
   crm_close_record: "crm:write",
   crm_set_do_not_contact: "crm:write",
   crm_list_tasks: "crm:read",
+  crm_list_approvals: "crm:read",
   crm_add_task: "crm:write",
   crm_complete_task: "crm:write",
   crm_update_fields: "crm:write",
@@ -971,6 +974,7 @@ function registerAllCrmTools(server: McpServer) {
         "Unless the user has told you to send without asking, show them the final text and get a yes first.",
         "Optionally pass `body` (and `subject`) to send an edited version in one step. Sending starts the stage's follow-ups, like sending from the app. Do Not Contact and sending limits are enforced.",
         "Pass `close` (outcome + reason) only when the user chose \"Send and close\": the conversation is over (a last thank-you, a final no), so the lead is closed right after the message goes out and no follow-ups run. A new reply from them reopens it. Never on an interested lead.",
+        "If the organization approves messages first, nothing is sent: the result has `awaitingApproval: true` and a reviewer decides in AgentSDR (crm_list_approvals shows where it stands). Tell the user that; do not retry.",
         "Retrying with the same draftId + revision never sends twice.",
       ].join("\n"),
       inputSchema: z.object({
@@ -1012,7 +1016,7 @@ function registerAllCrmTools(server: McpServer) {
           revision = edited.revision;
         }
         try {
-          const attempt = await sendDraft({
+          const { attempt, approval } = await sendOrRequestApproval({
             draftId: input.draftId,
             revision,
             // Deterministic: a client retrying the same send replays the first attempt.
@@ -1021,7 +1025,12 @@ function registerAllCrmTools(server: McpServer) {
             actorRef: caller.actorRef,
             ccEmails: input.cc,
             bccEmails: input.bcc,
+            sender: { kind: "assistant", userId: caller.userId, name: caller.actorRef },
+            close: input.close ?? null,
           });
+          if (approval) {
+            return { sent: false, awaitingApproval: true, approvalId: approval.id, message: SENT_FOR_APPROVAL, draftId: input.draftId, revision };
+          }
           const close = input.close
             ? await closeAfterSend({ draftId: input.draftId, attemptStatus: attempt.status, ...input.close, actorRef: caller.actorRef })
             : null;
@@ -1047,6 +1056,36 @@ function registerAllCrmTools(server: McpServer) {
           }
           throw error;
         }
+      }),
+  );
+
+  tools["crm_list_approvals"] = server.registerTool(
+    "crm_list_approvals",
+    {
+      title: "List messages waiting for approval",
+      description:
+        "When the organization approves messages before they are sent: `waiting` lists what a reviewer still has to decide (who it goes to, the exact text, who asked), `decided` what was approved, rejected or sent back, by whom and why. Read only: approving is done by a person in AgentSDR → Approvals. For a message sent back, use the reviewer's `note` to improve the draft (crm_update_draft or crm_regenerate_draft), then crm_send_draft asks again.",
+      inputSchema: z.object({
+        view: z.enum(["waiting", "decided"]).default("waiting"),
+        limit: z.number().int().min(1).max(50).default(20),
+      }),
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    async (input, ctx) =>
+      run(ctx, "crm:read", async () => {
+        const [required, approvals] = await Promise.all([approvalRequired(), listApprovals({ view: input.view })]);
+        return {
+          approvalRequired: required,
+          total: approvals.length,
+          approvals: approvals.slice(0, input.limit).map(({ content, latestInbound: _inbound, canRewrite: _rewrite, ...item }) => ({
+            ...item,
+            note: truncate(item.note, APPROVAL_NOTE_MAX),
+            message: {
+              channel: content.channel, from: content.accountRef, to: content.toEmail ?? content.toPhone,
+              cc: content.cc, bcc: content.bcc, subject: content.subject, body: truncate(content.bodyText, 4_000),
+            },
+          })),
+        };
       }),
   );
 

@@ -9,6 +9,7 @@ import { addWhatsappGroupMembers, createRecordWhatsappGroup, loadRecordWhatsappG
 import { answerMeeting, getMeetingAnswerContext } from "@/lib/crm/meetingAnswer";
 import { MEETING_ANSWER_DEFINITIONS, MEETING_ANSWERS, parseMeetingAnswerRequest } from "@/lib/crm/meetingAnswerRules";
 import { setRecordOwner } from "@/lib/crm/operations";
+import { requireReviewerWhileApprovalOn } from "@/lib/crm/approvals.server";
 import { createManualReferral, dismissReferral, listRecordReferrals, listReferralTargets, startReferral, updateReferral } from "@/lib/crm/referrals";
 import { crmDrafts, crmMeetings, crmRecords, crmSendAttempts } from "@/lib/crm/schema";
 import { reconcileDeliveryUncertain } from "@/lib/crm/send";
@@ -335,6 +336,7 @@ function registerAllCrmActionTools(server: McpServer) {
         if (input.action === "skip") {
           return view((await skipRecordWhatsappGroup(input.recordId, input.reason ? { reason: input.reason } : null, actor)).group);
         }
+        await requireReviewerWhileApprovalOn(null, "message a WhatsApp group with a lead, signed in to AgentSDR");
         if (input.action === "add_members") {
           if (!input.members) throw new CrmToolError("`add_members` needs `members`.");
           return view((await addWhatsappGroupMembers(input.recordId, { members: input.members })).group);

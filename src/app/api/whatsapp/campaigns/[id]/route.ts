@@ -3,6 +3,7 @@ import { readCrmJson } from "@/lib/crm/categories";
 import { requireCrmMutationContext } from "@/lib/crm/http";
 import { withOrgContext } from "@/lib/auth/context";
 import { runInOrganization } from "@/lib/tenancy/scope";
+import { requireReviewerWhileApprovalOn } from "@/lib/crm/approvals.server";
 import { whatsappApiErrorResponse } from "@/lib/whatsapp/errors";
 import {
   archiveWhatsappCampaign,
@@ -28,7 +29,15 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     const ctx = await requireCrmMutationContext(request);
     const { id } = await params;
     const body = parseUpdateRequest(await readCrmJson(request));
-    return await runInOrganization(ctx.organizationId, async () => Response.json(await updateWhatsappCampaign(id, body)));
+    return await runInOrganization(ctx.organizationId, async () => {
+      // Pausing is always allowed; starting one, or changing it while it runs, reaches leads.
+      const { status, ...changes } = body;
+      const running = (await getWhatsappCampaignDetail(id)).status === "active" && status !== "paused";
+      if (status === "active" || (running && Object.values(changes).some((value) => value !== undefined))) {
+        await requireReviewerWhileApprovalOn(ctx, "start a campaign or change a running one");
+      }
+      return Response.json(await updateWhatsappCampaign(id, body));
+    });
   } catch (error) {
     return whatsappApiErrorResponse(error);
   }

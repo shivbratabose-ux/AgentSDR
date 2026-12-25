@@ -82,7 +82,10 @@ export type TimeZoneRule = Common & { kind: "timezone"; default: string };
 /** A time of day, "HH:mm", 24-hour. */
 export type ClockRule = Common & { kind: "time"; default: string };
 
-export type Rule = NumberRule | RangeRule | HoursRule | CountryRule | TimeZoneRule | ClockRule;
+/** On or off. */
+export type ToggleRule = Common & { kind: "toggle"; default: boolean };
+
+export type Rule = NumberRule | RangeRule | HoursRule | CountryRule | TimeZoneRule | ClockRule | ToggleRule;
 
 export const CHANNEL_RULES = {
   email: [
@@ -385,6 +388,14 @@ export const CHANNEL_RULES = {
       help: "The country assumed for phone numbers typed or imported without a + and country code.",
       default: "",
     },
+    {
+      // Enforced in src/lib/crm/approvals.server.ts, read uncached at every send.
+      key: "approvalRequired",
+      kind: "toggle",
+      label: "Approve messages before they are sent",
+      help: "On: a member's message to a lead waits in Approvals until an owner, admin or reviewer approves that exact text and recipient. Only they can start campaigns or switch on automatic sending. Campaigns and automatic sequences already running carry on.",
+      default: false,
+    },
   ],
 } as const satisfies Record<Channel, readonly Rule[]>;
 
@@ -396,6 +407,7 @@ type ValueOf<R> = R extends { kind: "number" } ? number
   : R extends { kind: "country" } ? string
   : R extends { kind: "timezone" } ? string
   : R extends { kind: "time" } ? string
+  : R extends { kind: "toggle" } ? boolean
   : never;
 export type ChannelRuleValues<C extends Channel> = {
   [R in (typeof CHANNEL_RULES)[C][number] as R["key"]]: ValueOf<R>;
@@ -472,6 +484,8 @@ export function ruleError(rule: Rule, value: unknown): string | null {
       return typeof value === "string" && value !== "" && isTimeZone(value) ? null : `${rule.label}: unknown time zone`;
     case "time":
       return typeof value === "string" && HHMM.test(value) ? null : `${rule.label}: times must look like 09:00`;
+    case "toggle":
+      return typeof value === "boolean" ? null : `${rule.label} must be on or off`;
   }
 }
 

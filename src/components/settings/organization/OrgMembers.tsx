@@ -31,7 +31,7 @@ export function OrgMembers() {
   const canRemove = can({ member: ["delete"] });
   const owners = org.members.filter((m) => m.role === "owner").length;
   const pending = org.invitations.filter((i) => i.status === "pending");
-  const assignable: OrgRole[] = isOwner ? ["member", "admin", "owner"] : ["member", "admin"];
+  const assignable: OrgRole[] = isOwner ? ["member", "reviewer", "admin", "owner"] : ["member", "reviewer", "admin"];
 
   async function invite(e: FormEvent) {
     e.preventDefault();

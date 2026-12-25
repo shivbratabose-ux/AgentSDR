@@ -29,6 +29,14 @@ export class InboxSendError extends Error {
   }
 }
 
+/** The message was saved as a draft and waits for a reviewer; nothing was sent. */
+export class InboxSendAwaitingApproval extends Error {
+  constructor() {
+    super("Sent for approval");
+    this.name = "InboxSendAwaitingApproval";
+  }
+}
+
 export type InboxSendDependencies = {
   findConnection(connectionId: string): Promise<InboxSendConnection | null>;
   findNativePersonId(connection: InboxSendConnection): Promise<string | null>;

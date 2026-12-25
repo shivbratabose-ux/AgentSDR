@@ -12,6 +12,7 @@ import {
 import type { SequenceStep, CampaignStatus } from "@/lib/outreach/schema";
 import { parseCampaignMailboxIds } from "@/lib/outreach/campaignMailboxes";
 import { withOrgContext, authContextErrorResponse } from "@/lib/auth/context";
+import { requireReviewerWhileApprovalOn } from "@/lib/crm/approvals.server";
 import { parseCampaignPriority, type CampaignPriority } from "@/lib/campaigns/priority";
 import { requestSameDayQueueRefresh } from "@/lib/outreach/queueRefresh";
 
@@ -35,7 +36,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
 // PATCH /api/outreach/campaigns/[id]: { name?, sequence?, status?, mailboxIds?, priority? }
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
-    return await withOrgContext(req, async () => {
+    return await withOrgContext(req, async (ctx) => {
       const { id } = await params;
       const campaign = await getCampaign(id);
       if (!campaign) return NextResponse.json({ error: "not found" }, { status: 404 });
@@ -45,6 +46,12 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         body = await req.json();
       } catch {
         return NextResponse.json({ error: "invalid JSON body" }, { status: 400 });
+      }
+
+      // Pausing is always allowed; starting one, or changing it while it runs, reaches leads.
+      const running = campaign.status === "active" && (body.status === undefined || body.status === "active");
+      if (body.status === "active" || (running && (body.name ?? body.sequence ?? body.mailboxIds ?? body.priority) !== undefined)) {
+        await requireReviewerWhileApprovalOn(ctx, "start a campaign or change a running one");
       }
 
       // Checked before anything is written, so a bad list changes nothing.

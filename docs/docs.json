@@ -93,6 +93,7 @@
             "pages": [
               "crm/overview",
               "crm/action-required",
+              "crm/approvals",
               "crm/tasks",
               "crm/deal-fields",
               "crm/meetings",

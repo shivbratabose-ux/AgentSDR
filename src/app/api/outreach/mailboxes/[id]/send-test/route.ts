@@ -2,13 +2,15 @@ import { NextRequest, NextResponse } from "next/server";
 import { getMailbox } from "@/lib/outreach/mailboxes";
 import { sendEmail } from "@/lib/outreach/gmail";
 import { withOrgContext, authContextErrorResponse } from "@/lib/auth/context";
+import { requireReviewerWhileApprovalOn } from "@/lib/crm/approvals.server";
 
 // POST /api/outreach/mailboxes/[id]/send-test — { to } — sends a one-off
 // test email from this mailbox so a user can confirm sending actually works
 // before assigning it to a campaign.
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
-    return await withOrgContext(req, async () => {
+    return await withOrgContext(req, async (ctx) => {
+      await requireReviewerWhileApprovalOn(ctx, "send a test email");
       const { id } = await params;
       let body: { to?: string };
       try {
