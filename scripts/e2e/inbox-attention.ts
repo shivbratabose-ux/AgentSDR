@@ -26,7 +26,9 @@ const { runInOrganization } = await import("@/lib/tenancy/scope");
 const { ensureCrmDefaults } = await import("@/lib/crm/defaults");
 const { withCrmTransaction } = await import("@/lib/crm/repository");
 const { recordManualOutboundInTransaction } = await import("@/lib/crm/manualOutbound");
-const { crmConversationMessages, crmConversations, crmPersonContactPolicies, crmRecords } = await import("@/lib/crm/schema");
+const { crmConversationMessages, crmConversations, crmPersonContactPolicies, crmRecords, crmSubcategories } = await import("@/lib/crm/schema");
+const { applyHumanClassification, changeRecordStage } = await import("@/lib/crm/operations");
+const { STAGE_CHANGE_NEXT } = await import("@/lib/crm/stageChange");
 const { saveChannelRules } = await import("@/lib/channels/rules.server");
 const { createStepLogger } = await import("@/lib/debugLog");
 const { ingestGmailReply } = await import("@/lib/outreach/replyBridge");
@@ -162,6 +164,21 @@ await runInOrganization(org!.id, async () => {
     await arrives("emil", { hours: 1, text: "Changed our mind, can we talk?" });
     await db.update(crmRecords).set({ workflowState: "error" }).where(eq(crmRecords.id, lead.recordId));
     assert(await waits(lead));
+  });
+
+  await check("without AI, a person choosing \"Not interested\" in the category picker takes it off, each way the picker saves", async () => {
+    for (const next of [undefined, ...STAGE_CHANGE_NEXT]) {
+      const lead = await arrives(`picked-${next ?? "plain"}`, { hours: 9 });
+      const [record] = await db.update(crmRecords).set({ workflowState: "error" }).where(eq(crmRecords.id, lead.recordId)).returning();
+      assert(await waits(lead));
+      const [stage] = await db.select().from(crmSubcategories)
+        .where(and(eq(crmSubcategories.pipelineId, record!.pipelineId), eq(crmSubcategories.categoryKey, "not_interested"), eq(crmSubcategories.active, true)));
+      const input = { recordId: lead.recordId, categoryKey: "not_interested" as const, subcategoryId: stage!.id, expectedContextVersion: record!.contextVersion };
+      if (next) await changeRecordStage({ ...input, next, note: null });
+      else await applyHumanClassification(input);
+      const [after] = await db.select().from(crmRecords).where(eq(crmRecords.id, lead.recordId));
+      assert(!(await waits(lead)), `still waiting after ${next ?? "plain"}: ${after!.workflowState}`);
+    }
   });
 
   await check("do not contact is off the list", async () => {

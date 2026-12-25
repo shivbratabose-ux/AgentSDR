@@ -11,7 +11,7 @@ import type { ThreadMessage } from "./EmailThread";
 
 type SummaryState = "idle" | "working" | "failed" | "not_connected";
 
-/** Asked once per page load: without an AI key every conversation would fail the same way. */
+/** Without an AI key every conversation would fail the same way, so none asks by itself until a click succeeds. */
 let aiNotConnected = false;
 
 /**
@@ -123,12 +123,11 @@ export default function ConversationInsight({
               {attention.handled ? "Undo" : "No reply needed"}
             </Button.Root>
           )}
-          {state !== "not_connected" && (
-            <Button.Root variant="neutral" mode="ghost" size="xxsmall" disabled={working} onClick={() => void summarize(Boolean(summary))}>
-              {summary && <Button.Icon as={RiRefreshLine} />}
-              {summary ? "Refresh" : "Summarize"}
-            </Button.Root>
-          )}
+          {/* Also while there is no AI key: the key is saved in a dialog over this page, and a click then finds it. */}
+          <Button.Root variant="neutral" mode="ghost" size="xxsmall" disabled={working} onClick={() => void summarize(Boolean(summary))}>
+            {summary && <Button.Icon as={RiRefreshLine} />}
+            {summary ? "Refresh" : "Summarize"}
+          </Button.Root>
         </div>
         <div aria-live="polite">
           {summary && (
