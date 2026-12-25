@@ -7,6 +7,7 @@ import { companies, people } from "@/lib/leads/schema";
 import { linkedInAccounts, leads as linkedinLeads, messages as linkedinMessages } from "@/lib/linkedin/schema";
 import { mailboxes, outreachEmails, outreachLeads } from "@/lib/outreach/schema";
 import { whatsappAccounts } from "@/lib/whatsapp/schema";
+import { draftBody } from "./draftEnvelope";
 import {
   crmClassifications,
   crmConversationMessages,
@@ -1104,7 +1105,7 @@ export async function getCrmRecordWorkspace(recordId: string) {
     draft: currentDraft ? {
       ...currentDraft,
       body: currentDraft.editedBodyText ?? currentDraft.aiBodyText,
-      bodyHtml: currentDraft.editedBodyHtml ?? currentDraft.aiBodyHtml,
+      bodyHtml: draftBody(currentDraft).html,
     } : null,
     drafts,
     citations,

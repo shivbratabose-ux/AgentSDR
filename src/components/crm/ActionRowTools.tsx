@@ -32,6 +32,7 @@ import { daysBetween, followUpDateError, followUpDueIn, followUpDueOn, FOLLOW_UP
 import { describeMeetingAction, type CrmDraftMeetingAction } from "@/lib/crm/calendar";
 import { CRM_CLOSE_OUTCOMES, CRM_CLOSE_OUTCOME_LABELS, CRM_CLOSE_REASONS, CRM_CLOSE_REASON_MAX_LENGTH, type CrmCloseOutcome } from "@/lib/crm/closeReasons";
 import { MeetingAnswerDialog } from "@/components/meetings/MeetingAnswerDialog";
+import { DraftApprovalNotice } from "./ApprovalsClient";
 import { useSendNeedsApproval } from "./useApprovalPolicy";
 import { asList, asObject, CATEGORY_COLOR, categoryColor, displayName, formatDate } from "./crm-utils";
 
@@ -777,6 +778,7 @@ export function InlineDraftEditor({ action, onMutate, onClose, busy }: { action:
       <div className="flex min-w-0 flex-col gap-3">
         {dnc && <Warning tone="danger" title="Sending is blocked" detail="This person is marked as Do Not Contact." />}
         {stale && !dnc && <Warning tone="warning" title="This draft may be out of date" detail="A newer reply changed the conversation. Regenerate, or open the record to review before sending." />}
+        {draftId && <DraftApprovalNotice draftId={draftId} version={`${revision}:${sending}`} />}
         <DraftMeetingChip draft={draft} busy={busy} onMutate={onMutate} />
         {channel === "email" && <DraftRecipients draft={draft} personEmail={typeof person.email === "string" ? person.email : null} />}
         {channel === "email" && <input aria-label="Subject" className={fieldClass} value={subject} onChange={(event) => setSubject(event.target.value)} placeholder="Email subject" disabled={busy || sending} />}

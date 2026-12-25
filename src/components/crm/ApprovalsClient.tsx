@@ -22,7 +22,10 @@ type Notice = { tone: "success" | "warning"; text: string };
 export function approvalStatusLabel(item: Pick<ApprovalItem, "status" | "draftStatus">): { label: string; color: "green" | "orange" | "red" | "gray" | "blue" } {
   switch (item.status) {
     case "pending": return { label: "Waiting for approval", color: "orange" };
-    case "approved": return item.draftStatus === "sent" ? { label: "Approved and sent", color: "green" } : { label: "Approved, not sent", color: "orange" };
+    case "approved":
+      if (item.draftStatus === "sent") return { label: "Approved and sent", color: "green" };
+      if (item.draftStatus === "delivery_uncertain") return { label: "Approved, delivery not confirmed", color: "orange" };
+      return { label: "Approved, not sent", color: "orange" };
     case "rejected": return { label: "Rejected", color: "red" };
     case "changes_requested": return { label: "Changes requested", color: "blue" };
     case "cancelled": return { label: "Cancelled: changed since", color: "gray" };
@@ -31,7 +34,7 @@ export function approvalStatusLabel(item: Pick<ApprovalItem, "status" | "draftSt
 
 function resultNotice(name: string, result: ApprovalDecisionResponse): Notice {
   if (result.problem) {
-    const done = { approve: result.sent ? "" : "Approved, but the message was not sent: ", reject: "Rejected, but the draft was not discarded: ", request_changes: "Changes requested, but the AI did not rewrite it: " }[result.decision];
+    const done = { approve: result.sent ? "" : result.deliveryUnconfirmed ? "Approved, but delivery is not confirmed. Check whether it arrived before sending again: " : "Approved, but the message was not sent: ", reject: "Rejected, but the draft was not discarded: ", request_changes: "Changes requested, but the AI did not rewrite it: " }[result.decision];
     return { tone: "warning", text: `${name}: ${done}${result.problem}` };
   }
   if (result.decision === "approve") return { tone: "success", text: `Approved and sent to ${name}` };
@@ -232,7 +235,11 @@ export function DraftApprovalNotice({ draftId, version }: { draftId: string; ver
   if (!item || item.draftId !== draftId || item.draftStatus === "sent") return null;
   const text = {
     pending: `Waiting for approval, requested by ${item.requestedBy} ${timeAgo(item.requestedAt)}. Editing the draft cancels the request.`,
-    approved: `Approved by ${item.decidedBy}, not sent yet. Send it as it is; any change needs a new approval.`,
+    approved: item.draftStatus === "awaiting_review"
+      ? `Approved by ${item.decidedBy}, not sent yet. Send it as it is; any change needs a new approval.`
+      : item.draftStatus === "failed"
+        ? `Approved by ${item.decidedBy}, but sending failed.`
+        : `Approved by ${item.decidedBy}, but delivery is not confirmed. Check whether it arrived before sending again.`,
     rejected: `Rejected by ${item.decidedBy}: ${item.note}`,
     changes_requested: `${item.decidedBy} asked for changes: ${item.note}`,
     cancelled: "The message changed after approval was requested. Send it again to ask for a new one.",

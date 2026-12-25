@@ -175,6 +175,7 @@ function walk(dir: string, out: string[] = []): string[] {
 const PARAM_TABLE: [RegExp, Record<string, string>][] = [
   [/^\/api\/crm\/records\//, { id: "crm_records" }],
   [/^\/api\/crm\/drafts\//, { id: "crm_drafts" }],
+  [/^\/api\/crm\/approvals\//, { id: "crm_draft_approvals" }],
   [/^\/api\/crm\/classifications\//, { id: "crm_classifications" }],
   [/^\/api\/crm\/sequences\//, { id: "crm_sequences" }],
   [/^\/api\/crm\/subcategories\//, { id: "crm_subcategories" }],

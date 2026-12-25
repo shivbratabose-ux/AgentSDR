@@ -18,7 +18,7 @@ import {
   type CrmSender,
 } from "./approvalRules";
 import type { CrmCloseOutcome } from "./closeReasons";
-import { draftRecipients } from "./draftEnvelope";
+import { draftBody, draftRecipients } from "./draftEnvelope";
 import { appendCrmEvent } from "./events";
 import { isPersonDoNotContact } from "./policies";
 import { draftInOrg, lockCrmRecord } from "./records";
@@ -94,6 +94,7 @@ async function currentContent(
     .where(and(inOrg(people), eq(people.id, record.personId))).limit(1);
   if (!person) throw new CrmNotFoundError("Person", record.personId);
   const to = draftRecipients({ draft, person, conversation, ...extra });
+  const body = draftBody(draft);
   const meeting = draft.meetingAction;
   return {
     channel: draft.channel,
@@ -105,8 +106,8 @@ async function currentContent(
     cc: to.cc,
     bcc: to.bcc,
     subject: draft.subject,
-    bodyText: draft.editedBodyText?.trim() || draft.aiBodyText?.trim() || "",
-    bodyHtml: draft.editedBodyHtml ?? draft.aiBodyHtml,
+    bodyText: body.text,
+    bodyHtml: body.html,
     meeting: meeting
       ? { action: meeting.action, startAt: meeting.startAt, timeZone: meeting.timeZone, attendeeEmail: meeting.attendeeEmail, fromBookingUid: meeting.fromBookingUid }
       : null,

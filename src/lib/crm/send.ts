@@ -28,7 +28,7 @@ import { isSuppressed } from "@/lib/outreach/suppression";
 import type { EmailAddress } from "@/lib/email/recipients";
 import type { CrmSender } from "./approvalRules";
 import { authorizeSendInTransaction, precheckSend } from "./approvals.server";
-import { draftRecipients } from "./draftEnvelope";
+import { draftBody, draftRecipients } from "./draftEnvelope";
 import {
   CrmConflictError,
   CrmNotFoundError,
@@ -340,7 +340,7 @@ async function prepareSend(tx: CrmTransaction, input: {
     if (await isSuppressed(address)) throw new CrmConflictError(`${address} is on the suppression list; remove it from Cc/Bcc to send`);
     if (await isEmailDoNotContact(tx, address)) throw new CrmConflictError(`${address} is marked Do Not Contact; remove it from Cc/Bcc to send`);
   }
-  let draftText = draft.editedBodyText?.trim() || draft.aiBodyText?.trim() || "";
+  let { text: draftText, html: draftHtml } = draftBody(draft);
   if (!draftText) throw new CrmConflictError("Draft has no sendable body");
   // Everything about who it goes to and what it says is known: may it go out?
   const approval = await authorizeSendInTransaction(tx, {
@@ -348,7 +348,6 @@ async function prepareSend(tx: CrmTransaction, input: {
   });
   // {{meeting_link}} becomes the join link of the meeting this draft just
   // booked (performDraftMeetingAction ran before this transaction).
-  let draftHtml = draft.editedBodyHtml ?? draft.aiBodyHtml;
   if (hasMeetingLinkToken(draftText) || hasMeetingLinkToken(draftHtml)) {
     const meetingUrl = draft.meetingAction?.status === "done" ? draft.meetingAction.meetingUrl : null;
     if (!meetingUrl) {

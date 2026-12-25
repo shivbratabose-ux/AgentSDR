@@ -1,9 +1,13 @@
 import "server-only";
 
+import { and, eq } from "drizzle-orm";
+import { db } from "@/lib/db";
 import type { ApprovalDecision, ApprovalDecisionResponse, CrmSender } from "./approvalRules";
 import { ApprovalRequiredError, recordDecision, requestApproval, type Reviewer } from "./approvals.server";
 import type { CrmCloseOutcome } from "./closeReasons";
 import { discardDraft, regenerateDraft } from "./drafts";
+import { draftInOrg } from "./records";
+import { crmDrafts } from "./schema";
 import { sendDraft, type CrmSendAdapter } from "./send";
 import { closeAfterSend } from "./sendAndClose";
 import { crmSendErrorMessage } from "./sendErrors";
@@ -54,7 +58,7 @@ export async function decideApproval(
     note: input.note,
     reviewer: input.reviewer,
   });
-  const result: ApprovalDecisionResponse = { decision: input.decision, sent: false, rewritten: false, problem: null };
+  const result: ApprovalDecisionResponse = { decision: input.decision, sent: false, deliveryUnconfirmed: false, rewritten: false, problem: null };
   const actorRef = input.reviewer.name;
   try {
     if (input.decision === "approve") {
@@ -70,7 +74,8 @@ export async function decideApproval(
         bccEmails: approval.content.bcc,
       }, { send: dependencies.send });
       result.sent = attempt.status === "sent" || attempt.status === "reconciled";
-      if (approval.close) {
+      if (!result.sent) result.problem = attempt.error ?? `The send is ${attempt.status.replaceAll("_", " ")}`;
+      if (approval.close && result.sent) {
         const closed = await closeAfterSend({ draftId: draft.id, attemptStatus: attempt.status, ...approval.close, actorRef });
         if (closed.error) result.problem = `Sent, but the lead was not closed: ${closed.error}`;
       }
@@ -95,6 +100,11 @@ export async function decideApproval(
   } catch (error) {
     console.error(`[crm/approvals] ${input.decision} of ${approval.id} was recorded but not carried out:`, crmSendErrorMessage(error));
     result.problem = crmSendErrorMessage(error);
+  }
+  if (input.decision === "approve" && !result.sent) {
+    const [now] = await db.select({ status: crmDrafts.status }).from(crmDrafts)
+      .where(and(draftInOrg(), eq(crmDrafts.id, draft.id))).limit(1);
+    result.deliveryUnconfirmed = now?.status === "delivery_uncertain" || now?.status === "sending";
   }
   return result;
 }

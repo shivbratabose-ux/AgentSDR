@@ -31,7 +31,8 @@ const { discardDraft, updateDraft } = await import("@/lib/crm/drafts");
 const { sendDraft } = await import("@/lib/crm/send");
 const { ApprovalRequiredError, countWaitingApprovals, listApprovals, recordDecision, requireReviewerWhileApprovalOn } = await import("@/lib/crm/approvals.server");
 const { decideApproval, sendOrRequestApproval } = await import("@/lib/crm/approvalDecisions.server");
-const { crmDraftApprovals, crmDrafts, crmEvents } = await import("@/lib/crm/schema");
+const { crmDraftApprovals, crmDrafts, crmEvents, crmRecords } = await import("@/lib/crm/schema");
+const { describeError } = await import("@/lib/mcp/tools/runtime");
 type CrmSendAdapter = import("@/lib/crm/send").CrmSendAdapter;
 type CrmSender = import("@/lib/crm/approvalRules").CrmSender;
 
@@ -49,9 +50,10 @@ async function check(name: string, fn: () => Promise<void>) {
   console.log(`  ✓ ${name}`);
 }
 
-const sent: { body: string; to: string | null; cc: string[] }[] = [];
+type Sent = Parameters<CrmSendAdapter>[0];
+const sent: (Sent & { body: string })[] = [];
 const fakeSend: CrmSendAdapter = async (input) => {
-  sent.push({ body: input.bodyText, to: input.recipientEmail, cc: (input.ccEmails ?? []) as string[] });
+  sent.push({ ...input, body: input.bodyText });
   return {
     provider: "gmail",
     providerMessageId: `provider-${crypto.randomUUID()}`,
@@ -128,7 +130,7 @@ await runInOrganization(org!.id, async () => {
     assert.equal(sent.length, before);
 
     const result = await decide(first, "approve");
-    assert.deepEqual(result, { decision: "approve", sent: true, rewritten: false, problem: null });
+    assert.deepEqual(result, { decision: "approve", sent: true, deliveryUnconfirmed: false, rewritten: false, problem: null });
     assert.equal(sent.at(-1)?.body, "Needs approval");
     const [sending] = await events(recordId, "message.sending");
     assert.equal((sending!.meta as { approvalId?: string }).approvalId, first);
@@ -187,7 +189,63 @@ await runInOrganization(org!.id, async () => {
     });
     assert.equal(result.sent, false);
     assert.match(result.problem ?? "", /mailbox is offline/);
+    assert.equal(result.deliveryUnconfirmed, true, "a timeout may have delivered it");
     assert.equal((await latest(draft.id)).status, "approved");
+  });
+
+  await check("what goes out is exactly what was reviewed, HTML part included", async () => {
+    const same = async (draftId: string) => {
+      const { content } = await latest(draftId);
+      const out = sent.at(-1)!;
+      assert.deepEqual(
+        [out.recipientEmail, out.ccEmails ?? [], out.bccEmails ?? [], out.subject, out.bodyText, out.bodyHtml, out.accountRef],
+        [content.toEmail, content.cc, content.bcc, content.subject, content.bodyText, content.bodyHtml, content.accountRef],
+      );
+    };
+    const ai = async () => {
+      const made = await newDraft("placeholder");
+      const [row] = await db.update(crmDrafts).set({ editedBodyText: null, editedBodyHtml: null, aiBodyText: "AI text", aiBodyHtml: "<p>AI text</p>" })
+        .where(eq(crmDrafts.id, made.draft.id)).returning();
+      return row!;
+    };
+    const untouched = await ai();
+    await decide(await request(untouched, { ccEmails: ["colleague@lead.test"] }), "approve");
+    assert.equal(sent.at(-1)!.bodyHtml, "<p>AI text</p>");
+    await same(untouched.id);
+    const draft = await ai();
+    const edited = await updateDraft({ draftId: draft.id, revision: draft.revision, subject: draft.subject, bodyText: "Edited by a person" });
+    await decide(await request(edited), "approve");
+    assert.equal(sent.at(-1)!.bodyHtml, null, "the AI's old HTML does not go out with the new text");
+    await same(draft.id);
+    before = sent.length;
+  });
+
+  await check("a rewrite is queued again for the same person, Cc and close", async () => {
+    const { draft } = await newDraft("Too long");
+    await db.update(crmDrafts).set({ provider: "openrouter" }).where(eq(crmDrafts.id, draft.id));
+    const close = { outcome: "lost" as const, reason: "No budget" };
+    const asked = await sendOrRequestApproval({ ...input(draft, member, { ccEmails: ["colleague@lead.test"] }), close });
+    let notes: string | null = null;
+    const result = await decideApproval({ approvalId: asked.approval!.id, decision: "request_changes", note: "Shorter", rewrite: true, reviewer }, {
+      rewrite: async (id, _dependencies, feedback) => {
+        notes = feedback ?? null;
+        const row = await draftRow(id);
+        return updateDraft({ draftId: id, revision: row.revision, subject: row.subject, bodyText: "Short" });
+      },
+    });
+    assert.deepEqual([result.rewritten, result.problem, notes], [true, null, "Shorter"]);
+    const again = await latest(draft.id);
+    assert.deepEqual([again.status, again.requestedByName, again.content.bodyText, again.content.cc, again.close], ["pending", "Member", "Short", ["colleague@lead.test"], close]);
+    assert.equal(sent.length, before);
+  });
+
+  await check("send and close: the lead closes once the approved message is out", async () => {
+    const { draft, recordId } = await newDraft("Goodbye");
+    const asked = await sendOrRequestApproval({ ...input(draft, member), close: { outcome: "lost", reason: "No budget" } });
+    const state = async () => (await db.select().from(crmRecords).where(eq(crmRecords.id, recordId)))[0]!.workflowState;
+    assert.notEqual(await state(), "closed");
+    assert.deepEqual([(await decide(asked.approval!.id, "approve")).problem, await state()], [null, "closed"]);
+    before = sent.length;
   });
 
   await check("reject discards the draft; request changes keeps it, with the note", async () => {
@@ -222,6 +280,7 @@ await runInOrganization(org!.id, async () => {
   await check("the side doors take a reviewer", async () => {
     await assert.rejects(() => requireReviewerWhileApprovalOn({ roles: ["member"] }, "test"), /only a reviewer/);
     await assert.rejects(() => requireReviewerWhileApprovalOn(null, "test"), /only a reviewer/);
+    assert.match(await describeError(await requireReviewerWhileApprovalOn(null, "test").catch((error) => error)), /only a reviewer/);
     for (const role of ["reviewer", "admin", "owner"] as const) await requireReviewerWhileApprovalOn({ roles: [role] }, "test");
   });
 

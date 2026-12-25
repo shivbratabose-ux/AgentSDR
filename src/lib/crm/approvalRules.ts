@@ -136,4 +136,11 @@ export type ApprovalItem = {
 export type ApprovalsResponse = { policy: ApprovalPolicy; approvals: ApprovalItem[]; pending: number };
 
 /** POST /api/crm/approvals/:id/decision. The decision stands even when `problem` says the next step failed. */
-export type ApprovalDecisionResponse = { decision: ApprovalDecision; sent: boolean; rewritten: boolean; problem: string | null };
+export type ApprovalDecisionResponse = {
+  decision: ApprovalDecision;
+  sent: boolean;
+  /** The provider never confirmed the send: it may have arrived, so it must be checked, not sent again. */
+  deliveryUnconfirmed: boolean;
+  rewritten: boolean;
+  problem: string | null;
+};

@@ -18,6 +18,18 @@ export function resolveExtraRecipients(
 }
 
 /**
+ * What a draft says. Once a person has edited it, their version is the whole
+ * message: the AI's HTML part belongs to the text they replaced, and sending
+ * it would show the lead the old wording.
+ */
+export function draftBody(draft: Pick<CrmDraft, "editedBodyText" | "editedBodyHtml" | "aiBodyText" | "aiBodyHtml">): { text: string; html: string | null } {
+  const edited = draft.editedBodyText?.trim();
+  return edited
+    ? { text: edited, html: draft.editedBodyHtml }
+    : { text: draft.aiBodyText?.trim() ?? "", html: draft.aiBodyHtml };
+}
+
+/**
  * Who a draft goes to. The one place this is decided: the send
  * (src/lib/crm/send.ts) and the approval of it (approvals.server.ts) both ask
  * here, so what a reviewer approved is what goes out.
