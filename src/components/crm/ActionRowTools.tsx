@@ -32,6 +32,9 @@ import { daysBetween, followUpDateError, followUpDueIn, followUpDueOn, FOLLOW_UP
 import { describeMeetingAction, type CrmDraftMeetingAction } from "@/lib/crm/calendar";
 import { CRM_CLOSE_OUTCOMES, CRM_CLOSE_OUTCOME_LABELS, CRM_CLOSE_REASONS, CRM_CLOSE_REASON_MAX_LENGTH, type CrmCloseOutcome } from "@/lib/crm/closeReasons";
 import { MeetingAnswerDialog } from "@/components/meetings/MeetingAnswerDialog";
+import { WritingModeSelect } from "@/components/writing/WritingPanel";
+import { WritingTools } from "@/components/writing/WritingTools";
+import type { WritingChannel } from "@/lib/writing/style";
 import { DraftApprovalNotice } from "./ApprovalsClient";
 import { useSendNeedsApproval } from "./useApprovalPolicy";
 import { asList, asObject, CATEGORY_COLOR, categoryColor, displayName, formatDate } from "./crm-utils";
@@ -478,6 +481,9 @@ const REGENERATE_HINTS: { label: string; text: string }[] = [
   { label: "One next step", text: "Propose one concrete next step." },
 ];
 
+/** The body of POST /api/crm/drafts/[id]/regenerate. */
+export type RegenerateRequest = { feedback: string; mode: string | null };
+
 /**
  * Regenerating with no brief just reruns the same prompt and gets much the
  * same draft back. This asks the reviewer what is wrong or what they want
@@ -487,17 +493,18 @@ export function RegenerateDraftDialog({ open, onOpenChange, onSubmit, busy }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Resolves true when the draft was rewritten; the dialog closes itself then. */
-  onSubmit: (feedback: string) => Promise<boolean>;
+  onSubmit: (request: RegenerateRequest) => Promise<boolean>;
   busy?: boolean;
 }) {
   const [feedback, setFeedback] = useState("");
+  const [mode, setMode] = useState("");
   const [working, setWorking] = useState(false);
-  useEffect(() => { if (!open) { setFeedback(""); setWorking(false); } }, [open]);
-  const ready = feedback.trim().length > 0 && !working && !busy;
+  useEffect(() => { if (!open) { setFeedback(""); setMode(""); setWorking(false); } }, [open]);
+  const ready = (feedback.trim().length > 0 || mode !== "") && !working && !busy;
   const submit = async () => {
     if (!ready) return;
     setWorking(true);
-    const ok = await onSubmit(feedback.trim());
+    const ok = await onSubmit({ feedback: feedback.trim(), mode: mode || null });
     setWorking(false);
     if (ok) onOpenChange(false);
   };
@@ -505,13 +512,14 @@ export function RegenerateDraftDialog({ open, onOpenChange, onSubmit, busy }: {
   return (
     // The dialog is portaled, but React still bubbles its clicks up this tree —
     // into a table row whose click opens the record. `contents` keeps the
-    // wrapper out of the layout while it swallows those.
-    <div className="contents" onClick={(event) => event.stopPropagation()}>
+    // wrapper out of the layout while it swallows those, and the Escape that
+    // would close the inline editor behind the dialog too.
+    <div className="contents" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
     <Modal.Root open={open} onOpenChange={(next) => { if (!working) onOpenChange(next); }}>
       <Modal.Content size="max-w-lg">
         <Modal.Header icon={RiRefreshLine}>
           <Modal.Title>Regenerate this draft</Modal.Title>
-          <Modal.Description>Tell the AI what to change. It rewrites the reply with your notes and the current draft in front of it.</Modal.Description>
+          <Modal.Description>Tell the AI what to change, pick a writing mode, or both. With notes, it sees the current draft too.</Modal.Description>
         </Modal.Header>
         <Modal.Body className="space-y-3">
           <textarea
@@ -529,6 +537,7 @@ export function RegenerateDraftDialog({ open, onOpenChange, onSubmit, busy }: {
               <button key={hint.label} type="button" disabled={working} onClick={() => addHint(hint.text)} className="rounded-full bg-bg-weak-50 px-2.5 py-1 text-label-xs text-text-sub-600 ring-1 ring-inset ring-stroke-soft-200 transition hover:bg-bg-soft-200 hover:text-text-strong-950 disabled:opacity-60">{hint.label}</button>
             ))}
           </div>
+          <WritingModeSelect value={mode} onChange={setMode} usualLabel="The lead owner's usual style" className="max-w-64" />
         </Modal.Body>
         <Modal.Footer>
           <span className="mr-auto text-paragraph-xs text-text-soft-400">⌘↵ to regenerate</span>
@@ -766,7 +775,13 @@ export function InlineDraftEditor({ action, onMutate, onClose, busy }: { action:
   const inboundSubject = String(inbound.subject ?? "").trim();
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]" onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); onClose(); } }}>
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]" onKeyDown={(event) => {
+      // A dialog opened from here is portaled, but its keys still bubble up
+      // through React: Escape there closes the dialog, not the person's text.
+      if (event.key !== "Escape" || !event.currentTarget.contains(event.target as Node)) return;
+      event.stopPropagation();
+      onClose();
+    }}>
       <div className="min-w-0 rounded-xl bg-bg-weak-50 p-3.5 ring-1 ring-inset ring-stroke-soft-200">
         <div className="mb-2 flex items-baseline justify-between gap-3">
           <p className="text-label-xs uppercase tracking-wide text-text-soft-400">Their message</p>
@@ -803,7 +818,8 @@ export function InlineDraftEditor({ action, onMutate, onClose, busy }: { action:
           <button type="button" disabled={!draftId || busy} className={subtleButtonClass} onClick={() => setRegenerateOpen(true)}>
             <RiRefreshLine className="size-4" aria-hidden="true" />Regenerate
           </button>
-          <RegenerateDraftDialog open={regenerateOpen} onOpenChange={setRegenerateOpen} busy={busy} onSubmit={(feedback) => onMutate(`/drafts/${draftId}/regenerate`, { feedback }, "POST", "Draft rewritten with your notes")} />
+          <WritingTools text={body} onApply={setBody} channel={channel as WritingChannel} recordId={typeof record.id === "string" ? record.id : null} disabled={busy || sending} />
+          <RegenerateDraftDialog open={regenerateOpen} onOpenChange={setRegenerateOpen} busy={busy} onSubmit={(request) => onMutate(`/drafts/${draftId}/regenerate`, request, "POST", "Draft rewritten")} />
           <button type="button" disabled={!draftId || busy} className={dangerButtonClass} onClick={() => void onMutate(`/drafts/${draftId}/discard`, {}, "POST", "Draft discarded")}>
             <RiDeleteBinLine className="size-4" aria-hidden="true" />Discard
           </button>

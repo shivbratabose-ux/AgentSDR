@@ -74,6 +74,8 @@ export const SCOPED_TABLES: readonly ScopedTable[] = [
   snake("member_connections"),
   snake("calendar_events"),
   snake("call_recordings"),
+  // How each person writes (Settings → Writing style)
+  snake("writing_profiles"),
   // Calling and WhatsApp
   snake("call_campaigns"),
   snake("call_sessions"),

@@ -21,6 +21,7 @@ import { QUALIFICATION_PROMPTS } from "./qualification";
 import { SHARED_PROMPTS } from "./shared";
 import { TRANSCRIPTION_PROMPTS } from "./transcription";
 import type { PromptDefinition } from "./types";
+import { WRITING_PROMPTS } from "./writing";
 
 export const PROMPTS = {
   ...SHARED_PROMPTS,
@@ -31,6 +32,7 @@ export const PROMPTS = {
   ...CALLS_PROMPTS,
   ...MCP_PROMPTS,
   ...MEETINGS_PROMPTS,
+  ...WRITING_PROMPTS,
 } satisfies Record<string, PromptDefinition>;
 
 export type PromptName = keyof typeof PROMPTS;

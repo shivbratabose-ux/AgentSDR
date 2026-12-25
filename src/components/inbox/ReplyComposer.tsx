@@ -1,6 +1,6 @@
 "use client";
 
-import { useEditor, EditorContent } from "@tiptap/react";
+import { useEditor, useEditorState, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Link from "@tiptap/extension-link";
 import Highlight from "@tiptap/extension-highlight";
@@ -16,6 +16,7 @@ import {
   RiSparkling2Line,
 } from "@remixicon/react";
 import * as Button from "@/components/alignui/button";
+import { WritingTools } from "@/components/writing/WritingTools";
 import { cn } from "@/utils/cn";
 
 type Recipient = string;
@@ -133,6 +134,8 @@ export type ReplyComposerProps = {
   isDraftApproval?: boolean;
   /** Who the reply goes to, for the collapsed "Reply to …" prompt. */
   replyToName?: string;
+  /** The lead's CRM record: background for the writing tools. */
+  recordId?: string | null;
   /** Rejecting keeps the composer open with its text so the caller's error can be acted on. */
   onSend: (payload: { to: string[]; cc: string[]; bcc: string[]; subject: string; html: string; text: string }) => Promise<void>;
   onCancel?: () => void;
@@ -150,6 +153,7 @@ export default function ReplyComposer({
   initialBody,
   isDraftApproval = false,
   replyToName,
+  recordId = null,
   onSend,
   onCancel,
 }: ReplyComposerProps) {
@@ -185,6 +189,16 @@ export default function ReplyComposer({
     immediatelyRender: false,
     extensions: [StarterKit, Link.configure({ openOnClick: false }), Highlight],
     content: bodyHtml,
+  });
+
+  // The editor does not re-render this component as the person types, so what
+  // the writing tools work on is subscribed to.
+  const written = useEditorState({
+    editor,
+    selector: ({ editor: current }) => ({
+      text: current?.getText() ?? "",
+      formatted: /<(strong|em|a|mark|ul|ol)[ >]/.test(current?.getHTML() ?? ""),
+    }),
   });
 
   useEffect(() => {
@@ -400,6 +414,16 @@ export default function ReplyComposer({
               </div>
             )}
           </div>
+          <span className="flex-1" />
+          <WritingTools
+            text={written?.text ?? ""}
+            onApply={(next) => editor.commands.setContent(textToHtml(next))}
+            channel="email"
+            recordId={recordId}
+            note={written?.formatted ? "Using a version replaces your formatting (bold, lists, linked words) with plain text." : undefined}
+            disabled={sending}
+            className="h-7 px-2 text-label-xs"
+          />
         </div>
       )}
 

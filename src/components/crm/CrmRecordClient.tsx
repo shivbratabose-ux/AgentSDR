@@ -50,6 +50,7 @@ import {
 } from "./CrmLayout";
 import { RecordBody } from "./CrmSkeletons";
 import { asList, asObject, crmFetch, displayName, errorMessage, formatDate, relativeDate } from "./crm-utils";
+import { WritingTools } from "@/components/writing/WritingTools";
 import { ClassificationPicker, CLOSE_LEAD_SUCCESS, CloseLeadDialog, SEND_AND_CLOSE_SUCCESS, FollowUpDialog, followUpSuccessMessage, DraftMeetingChip, RegenerateDraftDialog, SendButtonContent, humanize } from "./ActionRowTools";
 import { ReferralCard } from "./ReferralCard";
 import { DraftApprovalNotice } from "./ApprovalsClient";
@@ -877,12 +878,15 @@ function ReplyComposer({ record, personEmail, draft, conversations, citations, u
           subject={<input aria-label="Subject" className="h-7 min-w-0 flex-1 bg-transparent text-paragraph-sm text-text-strong-950 outline-none placeholder:text-text-soft-400" value={subject} onChange={(event) => setSubject(event.target.value)} placeholder="Email subject" />}
         />}
         <div className="flex min-h-40 flex-1 flex-col">
-          <div className="mb-1.5 flex items-center justify-between gap-2">
+          <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
             <span className="flex min-w-0 items-center gap-2">
-              <label htmlFor="crm-reply-body" className="text-label-sm text-text-strong-950">{editingCurrentDraft ? "Draft reply" : "Your reply"}</label>
+              <label htmlFor="crm-reply-body" className="whitespace-nowrap text-label-sm text-text-strong-950">{editingCurrentDraft ? "Draft reply" : "Your reply"}</label>
               {editingCurrentDraft && <DraftBadge draft={draft} stale={stale} dnc={Boolean(record.dnc)} />}
             </span>
-            {editingCurrentDraft && <button type="button" className={cn(secondaryButtonClass, "h-7 gap-1.5 whitespace-nowrap px-2.5 text-label-xs")} onClick={() => setRegenerateOpen(true)} aria-label="Regenerate draft"><RiRefreshLine className="size-3.5" aria-hidden="true" /><span className="hidden sm:inline">Regenerate draft</span></button>}
+            <span className="flex shrink-0 items-center gap-1">
+              <WritingTools text={body} onApply={setBody} channel={channel} recordId={recordId || null} disabled={sending} className="h-7 px-2 text-label-xs" />
+              {editingCurrentDraft && <button type="button" className={cn(secondaryButtonClass, "h-7 gap-1.5 whitespace-nowrap px-2.5 text-label-xs")} onClick={() => setRegenerateOpen(true)} aria-label="Regenerate draft"><RiRefreshLine className="size-3.5" aria-hidden="true" /><span className="hidden sm:inline">Regenerate draft</span></button>}
+            </span>
           </div>
           <textarea id="crm-reply-body" className={cn(fieldClass, "min-h-32 flex-1 resize-y leading-6")} disabled={sending} value={body} onChange={(event) => setBody(event.target.value)} placeholder={`Write a ${channelLabel(channel)} reply…`} />
         </div>
@@ -908,7 +912,7 @@ function ReplyComposer({ record, personEmail, draft, conversations, citations, u
             <SenderPicker conversations={conversations} value={conversationId} onChange={changeConversation} />
             <div className="ml-auto flex shrink-0 items-center gap-2">
               {editingCurrentDraft ? <>
-                <RegenerateDraftDialog open={regenerateOpen} onOpenChange={setRegenerateOpen} onSubmit={async (feedback) => { await onAction(`/drafts/${String(draft.id)}/regenerate`, { feedback }, "POST", "Draft rewritten with your notes"); return true; }} />
+                <RegenerateDraftDialog open={regenerateOpen} onOpenChange={setRegenerateOpen} onSubmit={async (request) => { await onAction(`/drafts/${String(draft.id)}/regenerate`, request, "POST", "Draft rewritten"); return true; }} />
                 <button type="button" disabled={!ready || sending} className={secondaryButtonClass} onClick={() => void onAction(`/drafts/${String(draft.id)}`, { subject: requestSubject, body, revision }, "PATCH", "Draft saved")}><RiSaveLine className="size-4" aria-hidden="true" />Save</button>
                 <button type="button" disabled={!ready || sending} aria-busy={sending || undefined} className={primaryButtonClass} onClick={() => void send()}><SendButtonContent sending={sending} label={needsApproval ? "Request approval" : "Approve & send"} /></button>
                 <button type="button" disabled={!ready || sending || stale} className={secondaryButtonClass} onClick={() => setSendCloseOpen(true)}>Send and close</button>

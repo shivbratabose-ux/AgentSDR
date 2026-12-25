@@ -140,6 +140,7 @@ const OWNED_TABLES = [
   "whatsapp_campaigns",
   "whatsapp_chats",
   "whatsapp_messages",
+  "writing_profiles",
 ];
 
 export default {

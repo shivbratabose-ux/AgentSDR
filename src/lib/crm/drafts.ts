@@ -47,8 +47,17 @@ import { assertCurrentCrmContext } from "./stateMachine";
 import { inOrg } from "@/lib/tenancy/scope";
 import { loadDraftCalendar, resolveMeetingOutput, type DraftCalendarContext } from "./calendar.server";
 import { loadPipelineSettingsInTransaction } from "./pipelineSettings";
+import { loadWritingProfile } from "@/lib/writing/profile.server";
+import type { WritingMode } from "@/lib/writing/style";
 
 export type CrmDraft = typeof crmDrafts.$inferSelect;
+
+/** How a person asked for a rewrite to be written. */
+export type DraftWritingRequest = {
+  mode?: WritingMode | null;
+  /** Who asked; their profile is used only while nobody owns the record. */
+  userId?: string | null;
+};
 
 
 type PreparedDraft = {
@@ -130,6 +139,7 @@ async function loadDraftSubject(
    * sees the exchange on the run's own conversation.
    */
   alsoConversationIds: readonly string[] = [],
+  writing: DraftWritingRequest = {},
 ) {
   const [profile] = await tx
     .select({ person: people, company: companies })
@@ -174,6 +184,8 @@ async function loadDraftSubject(
     .limit(1);
   const sender = conversation ? await loadDraftSender(tx, conversation) : null;
   const now = await loadDraftNow();
+  // The owner's style, whoever clicks: the lead should hear one voice.
+  const writingProfile = await loadWritingProfile(record.ownerUserId ?? writing.userId, tx);
   const meetingStartAt = await openMeetingStartAtInTransaction(tx, record.id);
   const meeting = meetingStartAt ? draftNow(meetingStartAt, now.timeZone) : null;
   // The record's pipeline, falling back to the default pipeline's (pipelineSettings.ts).
@@ -221,6 +233,7 @@ async function loadDraftSubject(
     },
     stageChange: stageMove,
     instructions: formatAiInstructions(settings?.draftInstructions),
+    writing: { profile: writingProfile, mode: writing.mode ?? null },
     bookingLink: Boolean(settings?.bookingUrl?.trim()),
     caseStudyLink: Boolean(settings?.caseStudyUrl?.trim()),
     sender,
@@ -245,6 +258,7 @@ async function loadDraftContext(
   tx: CrmTransaction,
   stepRunId: string,
   regenerating = false,
+  writing: DraftWritingRequest = {},
 ): Promise<PreparedDraft> {
   const [scope] = await tx
     .select({
@@ -313,7 +327,7 @@ async function loadDraftContext(
   const subject = await loadDraftSubject(tx, record, conversation.id, {
     query: [scope.step.name, scope.step.aiInstructions, scope.step.bodyTemplate].filter(Boolean).join(" "),
     knowledgeTags: scope.step.knowledgeTags,
-  }, [scope.conversation.id]);
+  }, [scope.conversation.id], writing);
   const [{ totalSteps } = { totalSteps: 0 }] = await tx
     .select({ totalSteps: count() })
     .from(crmSequenceSteps)
@@ -605,6 +619,7 @@ async function loadFallbackDraftContext(
   tx: CrmTransaction,
   recordId: string,
   scheduled: ScheduledFollowUpDraft | null = null,
+  writing: DraftWritingRequest = {},
 ): Promise<PreparedDraft | null> {
   const record = await lockCrmRecord(tx, recordId);
   if (scheduled) {
@@ -634,7 +649,7 @@ async function loadFallbackDraftContext(
   const subject = await loadDraftSubject(tx, record, conversation.conversation.id, {
     query: scheduled?.note ?? FALLBACK_STEP_INSTRUCTIONS,
     knowledgeTags: [],
-  });
+  }, [], writing);
 
   const now = new Date();
   const [existing] = await tx
@@ -701,8 +716,9 @@ export async function generateFallbackDraft(
   dependencies: { complete?: DraftCompletion } = {},
   revision: DraftRevisionRequest | null = null,
   scheduled: ScheduledFollowUpDraft | null = null,
+  writing: DraftWritingRequest = {},
 ): Promise<CrmDraft | null> {
-  const loaded = await withCrmTransaction((tx) => loadFallbackDraftContext(tx, recordId, scheduled));
+  const loaded = await withCrmTransaction((tx) => loadFallbackDraftContext(tx, recordId, scheduled, writing));
   if (!loaded) return null;
   const prepared = await withDraftCalendar(await withDraftReferrals(loaded));
   try {
@@ -742,11 +758,12 @@ export async function generateDraftForStep(
   dependencies: { complete?: DraftCompletion } = {},
   revision: DraftRevisionRequest | null = null,
   regenerating = false,
+  writing: DraftWritingRequest = {},
 ): Promise<CrmDraft> {
   if (!regenerating && await skipReminderWithoutMeeting(stepRunId)) {
     throw new CrmConflictError("The meeting this reminder was for is no longer booked or has started; the step was skipped");
   }
-  const loaded = await withCrmTransaction((tx) => loadDraftContext(tx, stepRunId, regenerating));
+  const loaded = await withCrmTransaction((tx) => loadDraftContext(tx, stepRunId, regenerating, writing));
   let prepared = loaded;
   try {
     prepared = await withDraftCalendar(await withDraftReferrals(loaded));
@@ -831,12 +848,14 @@ export async function removeDraftMeetingAction(input: { draftId: string; revisio
  * Rewrite a draft. `feedback` is what the reviewer wants changed; with it the
  * model also sees the draft it is replacing (edits included, since those show
  * the direction the reviewer was already taking). Without it the same prompt
- * simply runs again.
+ * simply runs again. `writing.mode` is separate from the feedback: it applies
+ * with or without one.
  */
 export async function regenerateDraft(
   draftId: string,
   dependencies: { complete?: DraftCompletion } = {},
   feedback: string | null = null,
+  writing: DraftWritingRequest = {},
 ): Promise<CrmDraft> {
   const [draft] = await db.select().from(crmDrafts)
     .where(and(draftInOrg(), eq(crmDrafts.id, draftId))).limit(1);
@@ -848,11 +867,11 @@ export async function regenerateDraft(
   const revision: DraftRevisionRequest | null = feedback?.trim() && previousBody
     ? { previousDraft: { subject: draft.subject, bodyText: previousBody }, reviewerFeedback: feedback.trim() }
     : null;
-  if (draft.sequenceStepRunId) return generateDraftForStep(draft.sequenceStepRunId, dependencies, revision, true);
+  if (draft.sequenceStepRunId) return generateDraftForStep(draft.sequenceStepRunId, dependencies, revision, true, writing);
   // A step-less draft the AI wrote is a no-sequence fallback and can be redrafted;
   // one a human typed (createManualDraft) has no prompt to regenerate from.
   if (!draft.provider) throw new CrmConflictError("One-off manual drafts cannot be regenerated");
-  const regenerated = await generateFallbackDraft(draft.crmRecordId, dependencies, revision);
+  const regenerated = await generateFallbackDraft(draft.crmRecordId, dependencies, revision, null, writing);
   if (!regenerated) throw new CrmConflictError("This record can no longer be drafted for");
   return regenerated;
 }

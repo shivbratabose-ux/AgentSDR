@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import { EMPTY_WRITING_PROFILE } from "@/lib/writing/style";
 import {
   buildDraftPrompt,
   draftJsonSchema,
@@ -82,6 +83,24 @@ function completion(
 }
 
 describe("CRM draft prompt", () => {
+  test("a writing profile and mode are added after the rules, and nothing changes without them", () => {
+    const plain = buildDraftPrompt(fixture({ instructions: "Never mention prices." }));
+    assert.deepEqual(buildDraftPrompt(fixture({ instructions: "Never mention prices.", writing: { profile: null, mode: null } })), plain);
+    assert.deepEqual(buildDraftPrompt(fixture({ instructions: "Never mention prices.", writing: { profile: EMPTY_WRITING_PROFILE, mode: null } })), plain);
+
+    const styled = buildDraftPrompt(fixture({
+      instructions: "Never mention prices.",
+      writing: { profile: { ...EMPTY_WRITING_PROFILE, tone: "Warm", signOff: "Cheers," }, mode: "executive" },
+    }));
+    assert.ok(styled.systemPrompt.startsWith(plain.systemPrompt));
+    const added = styled.systemPrompt.slice(plain.systemPrompt.length);
+    assert.match(added, /sets style only/);
+    assert.match(added, /Executive: /);
+    assert.match(added, /Tone: Warm/);
+    assert.match(added, /Cheers,/);
+    assert.equal(styled.userPrompt, plain.userPrompt);
+  });
+
   test("shows who else is on an email thread", () => {
     const input = fixture();
     const [message] = input.recentConversation;

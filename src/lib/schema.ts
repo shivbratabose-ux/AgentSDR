@@ -34,6 +34,9 @@ export * from "./publicApi/schema";
 // events and recorded calls (src/lib/meetings/).
 export * from "./meetings/schema";
 
+// How each person writes: tone, greeting, examples (src/lib/writing/).
+export * from "./writing/schema";
+
 // Better Auth: users, sessions, accounts, verifications, organizations,
 // members, invitations, teams, team_members.
 export * from "./auth/schema";

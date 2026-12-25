@@ -60,6 +60,7 @@ import {
   type BadgeTone,
   type TriageTab,
 } from "@/components/inbox/shell/InboxShell";
+import { WritingTools } from "@/components/writing/WritingTools";
 import { Bubble, ChatComposer, ComposerDock, ComposerDraftBanner, DaySeparator, ExpandableText, MessageCaption } from "@/components/inbox/shell/Conversation";
 import { ContactDetails, DetailsPanel, toLinkedinHref, useCrmRecordSummary, useDetailsPanel, workflowLabel } from "@/components/inbox/shell/DetailsPanel";
 import { useInboxHotkeys } from "@/components/inbox/shell/hotkeys";
@@ -1033,6 +1034,9 @@ export function MessagesLayout({
                       }}
                     />
                   )}
+                  <div className="flex justify-end">
+                    <WritingTools text={text} onApply={setText} channel="linkedin" recordId={recordId} disabled={sending} className="h-7 px-2 text-label-xs" />
+                  </div>
                   <ChatComposer
                     value={text}
                     onChange={(value) => {

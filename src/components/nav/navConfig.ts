@@ -14,6 +14,7 @@ import {
   RiMegaphoneLine,
   RiChatSmile2Line,
   RiPhoneLine,
+  RiQuillPenLine,
   RiRadarLine,
   RiSearchLine,
   RiSendPlaneLine,
@@ -118,6 +119,7 @@ export const NAV_SECTIONS: NavSection[] = [
       link("/leads", "Leads", RiUserSearchLine),
       link("/crm/meetings", "Meetings", RiCalendarEventLine),
       link("/crm/sequences", "Sequences", RiTimeLine),
+      link("/crm/writing", "Writing Studio", RiQuillPenLine),
     ],
   },
   {

@@ -3,6 +3,7 @@ import {
   RiBuilding2Line,
   RiCalendarLine,
   RiCpuLine,
+  RiEditLine,
   RiEqualizerLine,
   RiFocus3Line,
   RiGroupLine,
@@ -88,6 +89,7 @@ export const SETTINGS_NAV: { label: string; items: SettingsNavItem[] }[] = [
     label: "AI",
     items: [
       { href: "/settings/instructions", label: "Instructions", icon: RiQuillPenLine },
+      { href: "/settings/writing", label: "Writing style", icon: RiEditLine },
       { href: "/settings/knowledge", label: "Knowledge", icon: RiBookOpenLine },
       { href: "/settings/ai", label: "AI provider", icon: RiCpuLine },
     ],

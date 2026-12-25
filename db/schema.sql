@@ -3419,6 +3419,30 @@ CREATE TABLE public.whatsapp_messages (
 );
 
 --
+-- Name: writing_profiles; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.writing_profiles (
+    organization_id uuid NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    tone text,
+    formality text,
+    length text,
+    sentence_structure text,
+    vocabulary text,
+    greeting text,
+    sign_off text,
+    default_mode text,
+    examples jsonb DEFAULT '[]'::jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT writing_profiles_default_mode_chk CHECK ((default_mode = ANY (ARRAY['executive'::text, 'professional'::text, 'conversational'::text, 'persuasive'::text, 'diplomatic'::text, 'brief'::text, 'thought_leadership'::text]))),
+    CONSTRAINT writing_profiles_formality_chk CHECK ((formality = ANY (ARRAY['casual'::text, 'neutral'::text, 'formal'::text]))),
+    CONSTRAINT writing_profiles_length_chk CHECK ((length = ANY (ARRAY['short'::text, 'medium'::text, 'long'::text])))
+);
+
+--
 -- Name: CampaignAccount CampaignAccount_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4572,6 +4596,13 @@ ALTER TABLE ONLY public.whatsapp_chats
 
 ALTER TABLE ONLY public.whatsapp_messages
     ADD CONSTRAINT whatsapp_messages_pkey PRIMARY KEY (id);
+
+--
+-- Name: writing_profiles writing_profiles_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.writing_profiles
+    ADD CONSTRAINT writing_profiles_pkey PRIMARY KEY (id);
 
 --
 -- Name: Campaign_organization_idx; Type: INDEX; Schema: public; Owner: -
@@ -6080,6 +6111,18 @@ CREATE INDEX whatsapp_messages_chat_sent_idx ON public.whatsapp_messages USING b
 --
 
 CREATE UNIQUE INDEX whatsapp_messages_unipile_message_uq ON public.whatsapp_messages USING btree (unipile_message_id) WHERE (unipile_message_id IS NOT NULL);
+
+--
+-- Name: writing_profiles_org_user_uq; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX writing_profiles_org_user_uq ON public.writing_profiles USING btree (organization_id, user_id);
+
+--
+-- Name: writing_profiles_user_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX writing_profiles_user_idx ON public.writing_profiles USING btree (user_id);
 
 --
 -- Name: crm_categories crm_categories_protect_system_rows_trg; Type: TRIGGER; Schema: public; Owner: -
@@ -7844,6 +7887,20 @@ ALTER TABLE ONLY public.whatsapp_messages
 
 ALTER TABLE ONLY public.whatsapp_messages
     ADD CONSTRAINT whatsapp_messages_crm_message_fk FOREIGN KEY (crm_conversation_message_id) REFERENCES public.crm_conversation_messages(id) ON DELETE SET NULL;
+
+--
+-- Name: writing_profiles writing_profiles_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.writing_profiles
+    ADD CONSTRAINT writing_profiles_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id);
+
+--
+-- Name: writing_profiles writing_profiles_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.writing_profiles
+    ADD CONSTRAINT writing_profiles_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
 
 --
 -- PostgreSQL database dump complete

@@ -11,6 +11,7 @@ import { crmChannelLabel } from "../channels";
 import type { DraftCalendar, DraftMeetingOutput } from "../calendar";
 import type { DraftReferral } from "../draftReferrals";
 import type { CrmChannel } from "../schema";
+import { writingStyleVariables, type WritingStyle } from "@/lib/writing/style";
 import type {
   ClassificationCompanyProfile,
   ClassificationMessage,
@@ -23,11 +24,12 @@ const DEFAULT_MAX_OUTPUT_TOKENS = 6_000;
 const MAX_TEXT_LENGTH = 100_000;
 const OUTPUT_KEYS = new Set(["subject", "bodyText", "bodyHtml", "addressTo", "meeting"]);
 
-/** The prompts a draft is built from (src/lib/prompts/crm.ts). */
+/** The prompts a draft is built from (src/lib/prompts/crm.ts and writing.ts). */
 export const DRAFT_PROMPTS = [
   "crm/draft-system",
   "crm/draft-channel-rules",
   "crm/draft-user",
+  "writing/style",
 ] as const satisfies readonly PromptName[];
 export type DraftTemplates = PromptTemplates<(typeof DRAFT_PROMPTS)[number]>;
 const CODE_DRAFT_TEMPLATES = codeTemplates(DRAFT_PROMPTS);
@@ -108,6 +110,12 @@ export type DraftPromptInput = {
   revision?: DraftRevisionRequest | null;
   /** crm_settings.draft_instructions; appended to the system prompt. */
   instructions?: string | null;
+  /**
+   * The record owner's writing profile and the mode chosen for this message
+   * (src/lib/writing/style.ts). Added after the system prompt; with neither,
+   * the prompt is unchanged.
+   */
+  writing?: WritingStyle | null;
   sender?: DraftSender | null;
   now?: DraftNow | null;
   /** The record's booked meeting (crm_meetings), in the organization's time zone. */
@@ -506,8 +514,13 @@ export function buildDraftPrompt(input: DraftPromptInput, templates: DraftTempla
     };
   }
 
+  const style = writingStyleVariables(input.writing, input.channel);
+  const systemPrompt = fillPrompt(templates["crm/draft-system"], { instructions: input.instructions?.trim(), booking_link: Boolean(input.bookingLink), case_study_link: Boolean(input.caseStudyLink), calendar: Boolean(input.calendar), referrals: Boolean(input.referrals?.length) });
+
   return {
-    systemPrompt: fillPrompt(templates["crm/draft-system"], { instructions: input.instructions?.trim(), booking_link: Boolean(input.bookingLink), case_study_link: Boolean(input.caseStudyLink), calendar: Boolean(input.calendar), referrals: Boolean(input.referrals?.length) }),
+    // A prompt of its own rather than a part of crm/draft-system: an
+    // organization that edited its copy of that one in Langfuse gets this too.
+    systemPrompt: style ? `${systemPrompt}\n\n${fillPrompt(templates["writing/style"], style)}` : systemPrompt,
     userPrompt: fillPrompt(templates["crm/draft-user"], {
       revision: Boolean(revision),
       context_json: JSON.stringify(snapshot, null, 2),
@@ -674,6 +687,8 @@ export async function generateCrmDraft(
         stepPosition: input.sequenceStep.position,
         stepType: input.sequenceStep.stepType,
         revision: Boolean(input.revision),
+        writingMode: input.writing?.mode ?? input.writing?.profile?.defaultMode ?? null,
+        writingProfile: Boolean(input.writing?.profile),
       },
     },
   });

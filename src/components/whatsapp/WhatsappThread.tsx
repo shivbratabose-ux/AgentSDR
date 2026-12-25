@@ -5,6 +5,7 @@ import { RiAttachment2, RiCheckDoubleLine, RiCheckLine } from "@remixicon/react"
 import { ChatComposer } from "@/components/inbox/shell/Conversation";
 import { ChannelTag } from "@/components/inbox/shell/InboxShell";
 import type { WhatsappMessage } from "@/lib/whatsapp/contract";
+import { WritingTools } from "@/components/writing/WritingTools";
 import { cn } from "@/utils/cn";
 
 function dayKey(iso: string): string {
@@ -202,6 +203,9 @@ export function WhatsappComposer({
           {error}
         </div>
       )}
+      <div className="mb-1 flex justify-end">
+        <WritingTools text={value} onApply={onChange} channel="whatsapp" disabled={disabled || sending} className="h-7 px-2 text-label-xs" />
+      </div>
       <ChatComposer
         value={value}
         onChange={onChange}

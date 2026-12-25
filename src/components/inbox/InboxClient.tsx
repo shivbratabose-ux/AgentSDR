@@ -612,6 +612,7 @@ export default function InboxClient() {
                     key={`${selected.id}-${thread.lead.id}-${lastMessage?.id ?? ""}` + (activeDraft ? `-draft-${activeDraft.id}` : "")}
                     from={thread.lead.mailbox}
                     replyToName={leadName}
+                    recordId={recordId}
                     initialTo={[thread.lead.email]}
                     initialCc={(thread.replyAllCc ?? []).map((a) => a.email)}
                     initialSubject={activeDraft?.subject || (lastMessage?.subject ? `Re: ${threadSubject(lastMessage.subject)}` : "")}

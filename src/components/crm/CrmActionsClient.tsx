@@ -1231,7 +1231,7 @@ export function RowMenu({ draft, recordId, name, pipelineId, ownerUserId, contex
   return <>
     <CloseLeadDialog open={closeOpen} onOpenChange={setCloseOpen} name={name} onConfirm={(outcome, reason) => onMutate(`/records/${recordId}/close`, { outcome, reason }, "POST", CLOSE_LEAD_SUCCESS)} />
     <FollowUpDialog open={followUpOpen} onOpenChange={setFollowUpOpen} onSubmit={(at, note, onError) => onMutate(`/records/${recordId}/follow-up`, { at: at.toISOString(), note }, "POST", followUpSuccessMessage(at), onError)} />
-    {draft && <RegenerateDraftDialog open={regenerateOpen} onOpenChange={setRegenerateOpen} onSubmit={(feedback) => onMutate(`/drafts/${String(draft.id)}/regenerate`, { feedback }, "POST", "Draft rewritten with your notes")} />}
+    {draft && <RegenerateDraftDialog open={regenerateOpen} onOpenChange={setRegenerateOpen} onSubmit={(request) => onMutate(`/drafts/${String(draft.id)}/regenerate`, request, "POST", "Draft rewritten")} />}
     {canMove && <MovePipelineDialog open={moveOpen} onOpenChange={setMoveOpen} recordId={recordId} pipelineId={pipelineId} contextVersion={contextVersion} name={name} onMutate={onMutate} onRefresh={onRefresh} />}
     <ChangeOwnerDialog open={ownerOpen} onOpenChange={setOwnerOpen} recordId={recordId} ownerUserId={ownerUserId} name={name} onMutate={onMutate} />
     <Dropdown.Root>

@@ -603,6 +603,25 @@ instead of sending a booking link, no repeating a follow-up's ask) are not
 tied to any stage; stage-specific behaviour belongs in the sequence step's
 instructions or the organization's draft instructions.
 
+## Writing styles and tools
+
+`writing_profiles` holds one style per person per organization
+(`src/lib/writing/style.ts`, migration `scripts/create-writing-profiles.ts`);
+an empty one is deleted. A CRM draft follows the record owner's, else that of
+the person who asked for the rewrite, else none: the worker, MCP and an
+approver's "request changes" bring no style of their own. The style and mode
+are a separate prompt, `writing/style`, appended in code after the
+organization's instructions, so an organization that edited `crm/draft-system`
+gets it too, and with neither set the prompt is byte-for-byte what it was.
+
+Rewrite, shorten, expand, grammar and "write from notes"
+(`src/lib/writing/rewrite.server.ts`, `POST /api/crm/writing/rewrite`) save
+nothing: the chosen version goes into the editor, and its own Save or Send
+handles revisions and approval. `rewriteProblem` (`tools.ts`) refuses a version
+that loses, changes or adds a link, address or `{{token}}`; changed figures are
+only pointed out. A reply's subject is never rewritten (threading). Check:
+`scripts/e2e/writing-tools.ts`.
+
 ## Approvals: nothing reaches a lead that a reviewer did not read
 
 The general Sending rule `approvalRequired` (off by default) puts a member's
