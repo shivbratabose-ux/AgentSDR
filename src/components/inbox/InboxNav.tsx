@@ -5,8 +5,8 @@ import { INBOX_SECTIONS, SECTION_COUNT_HINT, type InboxSectionKey } from "./inbo
 
 type Counts = Partial<Record<InboxSectionKey, number>>;
 
-/** The folders that decide what to work on next; the rest sit under "More". */
-const PRIMARY: InboxSectionKey[] = ["inbox", "replied", "pendingApproval"];
+/** The folders that decide what to work on next; the rest sit under "More" (a third does not fit beside two counts). */
+const PRIMARY: InboxSectionKey[] = ["inbox", "needsReply"];
 
 /** Shorter names for the tab bar, where space is tight. */
 const TAB_LABEL: Partial<Record<InboxSectionKey, string>> = {
@@ -16,6 +16,7 @@ const TAB_LABEL: Partial<Record<InboxSectionKey, string>> = {
 
 const TAB_TITLE: Partial<Record<InboxSectionKey, string>> = {
   inbox: "Every email received",
+  needsReply: "Emails nobody answered yet, most important first",
   replied: "Replies from leads, without out-of-office auto-replies",
   pendingApproval: "AI-drafted replies waiting for your review",
   outOfOffice: "Auto-replies and out-of-office notices",
@@ -37,9 +38,9 @@ function toTab(key: InboxSectionKey, counts: Counts): TriageTab {
 }
 
 /**
- * Master Inbox folders as the list's tab bar: Inbox, Replies and To approve
- * up front, Important, Out of office, Sent and Scheduled under "More". Counts
- * are what `/api/outreach/inbox/counts` reports (unread, starred, queued).
+ * Master Inbox folders as the list's tab bar: Inbox and Needs reply up
+ * front, the others under "More". Counts
+ * are what `/api/outreach/inbox/counts` reports (unread, unanswered, starred, queued).
  */
 export default function InboxFolderTabs({
   active,

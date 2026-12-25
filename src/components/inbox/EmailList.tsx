@@ -2,9 +2,11 @@
 
 import { useMemo, useState } from "react";
 import { RiArrowDownSLine, RiRobot2Line, RiStarFill } from "@remixicon/react";
+import { isAutomatedSender } from "@/lib/email/machineMail";
 import type { InboxMessageRow } from "@/lib/inbox/queries";
 import { crmCategoryLabel } from "@/components/crm/InboxCrmStrip";
 import { cn } from "@/utils/cn";
+import { AttentionBadges } from "./AttentionBadges";
 import {
   CategoryChip,
   ConversationRow,
@@ -31,9 +33,6 @@ export function leadDisplayName(first: string | null, last: string | null, email
   return [first, last].filter(Boolean).join(" ").trim() || email;
 }
 
-const AUTOMATED_SENDER = /^(dmarc[\w.-]*|no-?reply[\w.-]*|do-?not-?reply|mailer-daemon|postmaster|bounces?|notifications?|reports?)@/i;
-const AUTOMATED_SUBJECT = /\b(dmarc|aggregate report|report domain:|delivery status notification|undeliverable|mail delivery (failed|subsystem))\b/i;
-
 /**
  * Machine-sent mail — DMARC aggregate reports, no-reply notifications, bounces.
  * A client-side rule on the sender and subject: the server has no such flag,
@@ -41,8 +40,7 @@ const AUTOMATED_SUBJECT = /\b(dmarc|aggregate report|report domain:|delivery sta
  */
 export function isAutomatedEmail(row: InboxMessageRow): boolean {
   if (row.direction !== "inbound") return false;
-  const sender = row.fromEmail ?? row.leadEmail;
-  return AUTOMATED_SENDER.test(sender) || AUTOMATED_SUBJECT.test(row.subject ?? "");
+  return isAutomatedSender(row.fromEmail ?? row.leadEmail, row.subject);
 }
 
 /** Groups consecutive rows sharing the same lead into a single "stack" — count reflects extra items folded in. */
@@ -64,7 +62,7 @@ function previewOf(row: InboxMessageRow): string {
   return body || "(no content)";
 }
 
-function EmailRow({ row, stackCount, selected, onSelect }: { row: InboxMessageRow; stackCount: number; selected: boolean; onSelect: () => void }) {
+function EmailRow({ row, stackCount, selected, onSelect, showWaiting = false }: { row: InboxMessageRow; stackCount: number; selected: boolean; onSelect: () => void; showWaiting?: boolean }) {
   const name = leadDisplayName(row.leadFirstName, row.leadLastName, row.leadEmail);
   const isUnread = row.direction === "inbound" && !row.openedAt;
   const sentAt = row.sentAt ? new Date(row.sentAt) : null;
@@ -95,8 +93,9 @@ function EmailRow({ row, stackCount, selected, onSelect }: { row: InboxMessageRo
       snippet={previewOf(row)}
       hint={row.leadMailbox ? `Mailbox: ${row.leadMailbox}` : undefined}
       meta={
-        category || hasDraft || row.important || stackCount > 1 ? (
+        row.attention || category || hasDraft || row.important || stackCount > 1 ? (
           <>
+            <AttentionBadges attention={row.attention} waiting={showWaiting} />
             {hasDraft && <DraftChip />}
             {category}
             <span className="flex-1" />
@@ -126,6 +125,7 @@ export default function EmailList({
   loading,
   suppressDateDividers = false,
   bundleAutomated = false,
+  showWaiting = false,
 }: {
   rows: InboxMessageRow[];
   selectedId: string | null;
@@ -133,6 +133,8 @@ export default function EmailList({
   loading: boolean;
   suppressDateDividers?: boolean;
   bundleAutomated?: boolean;
+  /** Rows say how long they waited (the "Needs reply" folder). */
+  showWaiting?: boolean;
 }) {
   const [automatedOpen, setAutomatedOpen] = useState<boolean | null>(null);
   const { people, automated } = useMemo(() => {
@@ -191,7 +193,7 @@ export default function EmailList({
       {grouped.map(({ row: { row, stackCount }, heading }) => (
         <div key={row.id}>
           {heading && <DayHeading>{heading}</DayHeading>}
-          <EmailRow row={row} stackCount={stackCount} selected={selectedId === row.id} onSelect={() => onSelect(row)} />
+          <EmailRow row={row} stackCount={stackCount} selected={selectedId === row.id} onSelect={() => onSelect(row)} showWaiting={showWaiting} />
         </div>
       ))}
     </div>

@@ -1,5 +1,7 @@
+import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   jsonb,
   pgTable,
   text,
@@ -9,6 +11,7 @@ import {
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { organizations } from "@/lib/auth/schema";
+import type { Urgency } from "./attention";
 
 /**
  * Master Inbox storage is intentionally independent from the People CRM.
@@ -124,4 +127,40 @@ export const inboxNotes = pgTable("crm_notes", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
 },
   (t) => [index("crm_notes_organization_idx").on(t.organizationId)],
+);
+
+/**
+ * One row per conversation, made when it is first summarized or marked:
+ * scripts/create-inbox-thread-insights.ts. Whether an email needs a reply or
+ * is overdue is never stored (./attention.ts).
+ */
+export const inboxThreadInsights = pgTable("inbox_thread_insights", {
+  organizationId: uuid("organization_id")
+    .notNull()
+    .references(() => organizations.id),
+  id: uuid("id").primaryKey().defaultRandom(),
+  contactId: uuid("contact_id")
+    .notNull()
+    .references(() => inboxContacts.id, { onDelete: "cascade" }),
+  summary: text("summary"),
+  openPoints: jsonb("open_points").$type<string[]>().notNull().default([]),
+  urgency: text("urgency").$type<Urgency>(),
+  urgencyReason: text("urgency_reason"),
+  /** The newest message the summary was written from, and when that was. */
+  coveredMessageId: uuid("covered_message_id"),
+  coveredMessageAt: timestamp("covered_message_at", { withTimezone: true }),
+  model: text("model"),
+  summarizedAt: timestamp("summarized_at", { withTimezone: true }),
+  /** The email a person marked "no reply needed"; a newer one needs a reply again. */
+  handledMessageId: uuid("handled_message_id"),
+  handledByUserId: uuid("handled_by_user_id"),
+  handledAt: timestamp("handled_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+},
+  (t) => [
+    uniqueIndex("inbox_thread_insights_contact_uq").on(t.contactId),
+    index("inbox_thread_insights_organization_idx").on(t.organizationId),
+    check("inbox_thread_insights_urgency_chk", sql`${t.urgency} IN ('high', 'normal', 'low')`),
+  ],
 );

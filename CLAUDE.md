@@ -622,6 +622,33 @@ that loses, changes or adds a link, address or `{{token}}`; changed figures are
 only pointed out. A reply's subject is never rewritten (threading). Check:
 `scripts/e2e/writing-tools.ts`.
 
+## Inbox: what needs a reply, and conversation summaries
+
+The Master Inbox's "Needs reply" folder and its Overdue and High flags are
+computed when read, never stored: `src/lib/inbox/attention.ts` holds the pure
+rules (`judgeAttention`), `attention.server.ts` gathers the facts. Rules for
+changes here:
+
+- It works without AI. A current summary's urgency moves the score; it never
+  decides whether an email needs a reply, because the sender writes that text.
+- "Answered" is anything sent to the person on any recorded channel, sent
+  after the email and recorded after we had it. A reply typed in Gmail or
+  Outlook itself is recorded nowhere; "No reply needed" is the way out.
+- A CRM stage is ignored while the record is unclassified, classifying or in
+  error: it belongs to an earlier reply.
+- Mail a program sent is told by headers when it is fetched
+  (`crm_messages.raw.machine`), and by subject, opening line and sender
+  (`src/lib/email/machineMail.ts`).
+- The reply time is the general sending rule `replyWithinHours`.
+- `threadsNeedingReply` judges every candidate in the 60-day window and pages
+  afterwards, because the order is not something the database can sort by.
+
+Summaries (`threadSummary.server.ts`, one `inbox_thread_insights` row per
+contact) are written only by `POST leads/[id]/summary`; reading a thread never
+calls the AI. A row names the newest message it covers, so a new message makes
+it stale and a slow answer cannot replace a newer one. Exercise with
+`scripts/e2e/inbox-attention.ts`.
+
 ## Approvals: nothing reaches a lead that a reviewer did not read
 
 The general Sending rule `approvalRequired` (off by default) puts a member's

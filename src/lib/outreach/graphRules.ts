@@ -2,6 +2,7 @@
  * The rules for reading Microsoft Graph's mail answers, apart from the calls
  * themselves (graphMail.ts). Pure, so they are tested without a network.
  */
+import { machineMailFromHeaders } from "@/lib/email/machineMail";
 import type { EmailAddress } from "@/lib/email/recipients";
 import type { InboundMessage, SentMessage } from "./gmail";
 
@@ -56,6 +57,7 @@ export function toInboundMessage(message: GraphMessage): InboundMessage {
     messageId: message.internetMessageId ?? null,
     inReplyTo: graphHeader(message, "In-Reply-To"),
     references: graphHeader(message, "References")?.match(/<[^<>\s]+>/g) ?? [],
+    machine: machineMailFromHeaders((name) => graphHeader(message, name)),
     internalDate: message.receivedDateTime ? new Date(message.receivedDateTime) : null,
   };
 }

@@ -396,6 +396,17 @@ export const CHANNEL_RULES = {
       help: "On: a member's message to a lead waits in Approvals until an owner, admin or reviewer approves that exact text and recipient. Only they can start campaigns or switch on automatic sending. Campaigns and automatic sequences already running carry on.",
       default: false,
     },
+    {
+      // Read by the Master Inbox's "Needs reply" (src/lib/inbox/attention.server.ts).
+      key: "replyWithinHours",
+      kind: "number",
+      label: "Answer emails within",
+      help: "An email waiting longer than this for an answer is marked overdue in the Master Inbox. Nights and weekends count.",
+      unit: "hours",
+      default: 24,
+      min: 1,
+      max: 336,
+    },
   ],
 } as const satisfies Record<Channel, readonly Rule[]>;
 

@@ -24,19 +24,40 @@ Two kinds of mail are handled before they reach the list:
 
 ## Folders
 
-The tabs above the list are the folders. **Inbox**, **Replies** and **To approve** are always visible. The rest are under **More**.
+The tabs above the list are the folders. **Inbox** and **Needs reply** are always visible. The rest are under **More**.
 
 | Folder | What is in it |
 | --- | --- |
 | **Inbox** | Every email received. Its count is the number unread. |
-| **Replies** | Replies from leads, without out-of-office auto-replies. |
+| **Needs reply** | Emails nobody answered yet, most important first. See [What needs a reply](#what-needs-a-reply). |
 | **To approve** | AI-drafted replies waiting for your review. |
+| **Replies** | Replies from leads, without out-of-office auto-replies. |
 | **Important** | Messages you starred. |
 | **Out of office** | Auto-replies and out-of-office notices. |
 | **Sent** | Emails sent from your mailboxes. |
 | **Scheduled** | Emails queued to send. Opening one shows its text and says it was queued in the campaign; edit or cancel it from the campaign. |
 
 Search with **Search emails, leads**, or click **Filter** to narrow by lead, campaign, mailbox, lead status, status group (**Interested**, **Not interested**, **Wrong POC**, **Other**) and a time range (**All time**, **Today**, **Yesterday**, **Custom**). Click **Apply filters** to use your choices.
+
+## What needs a reply
+
+An email carries **Needs reply** until somebody answers it, on any channel the CRM records: a reply from here, or a later LinkedIn or WhatsApp message to the same person. After 24 hours it turns into **Overdue**, with how long it has waited. Nights and weekends count. Change the time in **Settings → Organization**, under **Answer emails within**.
+
+These are never listed: out-of-office replies, newsletters and delivery reports, people marked do not contact or not interested, closed records, and emails older than 60 days.
+
+The folder puts the most important email first. An interested lead, a customer, a long wait, a deadline in the text, a question, a star or a strong lead score moves an email up; a sender who is not in the CRM moves down. The reasons are written above the open conversation, and the first ones carry **High**.
+
+None of this needs the AI.
+
+<Note>
+A reply typed directly in Gmail or Outlook is not seen by the inbox, so that email stays on the list. Open it and click **No reply needed**. The same button takes off an email that needs no answer, such as "thanks". **Undo** puts it back, and a new email from the same person counts again.
+</Note>
+
+## Conversation summary
+
+Above an open conversation the AI writes what it is about, and what is **Still open**. It writes one by itself for longer conversations when a new email has arrived; for a short one, click **Summarize**. **Refresh** writes it again. A summary older than the newest message says so.
+
+While it is current, the summary also moves the email up or down in **Needs reply** if the AI reads it as urgent or not urgent. It never takes an email off the list. Summaries need the AI set up in **Settings → AI provider**.
 
 ## Read and reply
 

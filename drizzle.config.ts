@@ -82,6 +82,7 @@ const OWNED_TABLES = [
   "crm_subcategories",
   "crm_settings",
   "crm_person_contact_policies",
+  "inbox_thread_insights",
   "crm_records",
   "crm_conversations",
   "crm_conversation_messages",

@@ -16,6 +16,9 @@ import type { InboxCrmSummary } from "@/lib/crm/inboxContext";
 import { loadInboxCrmSummariesForRecords } from "@/lib/crm/inboxContext.server";
 import { loadInboxEmailCrmContext } from "@/lib/inbox/crmContext.server";
 import { personCrmRecordIdSql } from "@/lib/crm/records";
+import { byPriority, type Attention } from "@/lib/inbox/attention";
+import { attentionByMessage, attentionForContact, threadsNeedingReply } from "@/lib/inbox/attention.server";
+import { loadThreadSummary } from "@/lib/inbox/threadSummary.server";
 import { inOrg } from "@/lib/tenancy/scope";
 import { leadsInOrg } from "@/lib/outreach/orgScope";
 import { recipientsFromRaw, replyAllCc, type EmailAddress, type MessageRecipients } from "@/lib/email/recipients";
@@ -25,7 +28,7 @@ function orgContactIds() {
   return db.select({ id: inboxContacts.id }).from(inboxContacts).where(inOrg(inboxContacts));
 }
 
-export type InboxSection = "inbox" | "sent" | "replied" | "important" | "outOfOffice" | "pendingApproval";
+export type InboxSection = "inbox" | "needsReply" | "sent" | "replied" | "important" | "outOfOffice" | "pendingApproval";
 
 export type InboxFilters = {
   section: InboxSection;
@@ -63,6 +66,8 @@ export type InboxMessageRow = {
   statusLabel: string | null;
   statusGroup: string | null;
   hasDraft: boolean;
+  /** Set on the email that waits for an answer: the latest one received in its conversation. */
+  attention?: Attention | null;
   /** CRM sequence position for the contact's record; null when the contact has no CRM record. */
   crm?: InboxCrmSummary | null;
 };
@@ -83,6 +88,9 @@ function sectionCondition(section: InboxSection) {
     case "pendingApproval":
       // Handled via EXISTS join below — no direction restriction (a draft
       // replies to whichever inbound message it was generated for).
+      return undefined;
+    case "needsReply":
+      // Chosen and ordered by src/lib/inbox/attention.ts, before the page is read.
       return undefined;
   }
 }
@@ -132,6 +140,13 @@ export async function getMailsBySection(filters: InboxFilters): Promise<{ rows: 
   if (filters.startDate) conditions.push(gte(inboxMessages.sentAt, filters.startDate));
   if (filters.endDate) conditions.push(lte(inboxMessages.sentAt, filters.endDate));
 
+  // "Needs reply" is ordered by priority, which the database does not know: judge
+  // every waiting conversation, then read only this page's rows.
+  const waiting = filters.section === "needsReply" ? (await threadsNeedingReply(conditions)).sort(byPriority) : null;
+  const waitingPage = waiting?.slice((page - 1) * pageSize, page * pageSize).map((thread) => thread.messageId);
+  if (waiting && !waitingPage?.length) return { rows: [], total: waiting.length };
+  if (waitingPage) conditions.push(inArray(inboxMessages.id, waitingPage));
+
   const where = conditions.length > 0 ? and(...conditions) : undefined;
 
   const draftExists = sql<boolean>`EXISTS (SELECT 1 FROM ${inboxDrafts} WHERE ${inboxDrafts.contactId} = ${inboxContacts.id})`;
@@ -169,7 +184,7 @@ export async function getMailsBySection(filters: InboxFilters): Promise<{ rows: 
       .where(where)
       .orderBy(desc(sql`coalesce(${inboxMessages.sentAt}, ${inboxMessages.createdAt})`))
       .limit(pageSize)
-      .offset((page - 1) * pageSize),
+      .offset(waitingPage ? 0 : (page - 1) * pageSize),
     db
       .select({ total: count() })
       .from(inboxMessages)
@@ -181,15 +196,18 @@ export async function getMailsBySection(filters: InboxFilters): Promise<{ rows: 
   ]);
 
   // One batched CRM read for the page, keyed by the record the rows already joined.
-  const crmByRecord = await loadInboxCrmSummariesForRecords(
-    pageRows.flatMap((row) => (row.crmRecordId ? [row.crmRecordId] : [])),
-  );
+  const [crmByRecord, attention] = await Promise.all([
+    loadInboxCrmSummariesForRecords(pageRows.flatMap((row) => (row.crmRecordId ? [row.crmRecordId] : []))),
+    waiting ? new Map(waiting.map((thread) => [thread.messageId, thread])) : attentionByMessage(pageRows.map((row) => row.leadId)),
+  ]);
   const rows: InboxMessageRow[] = pageRows.map(({ crmRecordId, ...row }) => ({
     ...row,
     crm: crmRecordId ? crmByRecord.get(crmRecordId) ?? null : null,
+    attention: attention.get(row.id) ?? null,
   }));
+  if (waitingPage) rows.sort((a, b) => waitingPage.indexOf(a.id) - waitingPage.indexOf(b.id));
 
-  return { rows, total };
+  return { rows, total: waiting ? waiting.length : total };
 }
 
 export type ScheduledEmailRow = {
@@ -277,12 +295,20 @@ async function countScheduledEmails(where: SQL | undefined): Promise<number> {
   return total;
 }
 
+/** The newest message, by the order the inbox sorts in (time, then id), so a summary's "out of date" is exact. */
+function newestMessageId(messages: { id: string; sentAt: Date | null; createdAt: Date | null }[]): string | null {
+  const time = (message: (typeof messages)[number]) => (message.sentAt ?? message.createdAt)?.getTime() ?? 0;
+  return messages.reduce<(typeof messages)[number] | null>((newest, message) => (
+    !newest || time(message) > time(newest) || (time(message) === time(newest) && message.id > newest.id) ? message : newest
+  ), null)?.id ?? null;
+}
+
 /** Full thread for one inbox contact, ordered chronologically for the detail pane. */
 export async function getThreadForLead(leadId: string) {
   const [lead] = await db.select().from(inboxContacts).where(and(inOrg(inboxContacts), eq(inboxContacts.id, leadId))).limit(1);
   if (!lead) return null;
 
-  const [statusConfig, messages, draft, ccs, crm] = await Promise.all([
+  const [statusConfig, messages, draft, ccs, crm, attention] = await Promise.all([
     db.select({ label: crmSubcategories.name, statusGroup: crmRecords.categoryKey })
       .from(people)
       .innerJoin(crmRecords, eq(crmRecords.id, personCrmRecordIdSql(people.id)))
@@ -309,7 +335,9 @@ export async function getThreadForLead(leadId: string) {
     // Full CRM strip (classification, sequence step, AI draft) when the
     // contact's thread is a CRM email conversation.
     loadInboxEmailCrmContext(leadId),
+    attentionForContact(leadId),
   ]);
+  const summary = await loadThreadSummary(leadId, newestMessageId(messages));
 
   // Recipients come from the message's own headers. For inbound mail the
   // to_email column is only our mailbox, so it is a last resort there.
@@ -327,20 +355,21 @@ export async function getThreadForLead(leadId: string) {
     return true;
   });
 
-  return { lead, statusConfig, messages: threadMessages, draft, ccs: mergedCcs, replyAllCc: replyAll, crm };
+  return { lead, statusConfig, messages: threadMessages, draft, ccs: mergedCcs, replyAllCc: replyAll, crm, attention, summary };
 }
 
-/** Sidebar nav counts — same three AgentSDR-app actually computed (Inbox/Important/Scheduled), kept cheap. */
+/** The folders' counts: unread, waiting for a reply, starred and queued. */
 export async function getInboxSidebarCounts() {
-  const [[inbox], [important], scheduled] = await Promise.all([
+  const [[inbox], [important], scheduled, needsReply] = await Promise.all([
     db
       .select({ total: count() })
       .from(inboxMessages)
       .where(and(inArray(inboxMessages.contactId, orgContactIds()), eq(inboxMessages.direction, "inbound"), sql`${inboxMessages.openedAt} IS NULL`)),
     db.select({ total: count() }).from(inboxMessages).where(and(inArray(inboxMessages.contactId, orgContactIds()), eq(inboxMessages.important, true))),
     countScheduledEmails(scheduledEmailsCondition()),
+    threadsNeedingReply(),
   ]);
-  return { inbox: inbox.total, important: important.total, scheduled };
+  return { needsReply: needsReply.length, inbox: inbox.total, important: important.total, scheduled };
 }
 
 export async function markMessageOpened(id: string) {

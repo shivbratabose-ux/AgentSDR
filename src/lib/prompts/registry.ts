@@ -15,6 +15,7 @@
 import { CALLS_PROMPTS } from "./calls";
 import { CRM_PROMPTS } from "./crm";
 import { GRID_PROMPTS } from "./grid";
+import { INBOX_PROMPTS } from "./inbox";
 import { MCP_PROMPTS } from "./mcp";
 import { MEETINGS_PROMPTS } from "./meetings";
 import { QUALIFICATION_PROMPTS } from "./qualification";
@@ -27,6 +28,7 @@ export const PROMPTS = {
   ...SHARED_PROMPTS,
   ...CRM_PROMPTS,
   ...GRID_PROMPTS,
+  ...INBOX_PROMPTS,
   ...QUALIFICATION_PROMPTS,
   ...TRANSCRIPTION_PROMPTS,
   ...CALLS_PROMPTS,

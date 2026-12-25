@@ -20,6 +20,7 @@ import { EmptyState } from "@/components/page/EmptyState";
 import { PageHeader } from "@/components/page/PageHeader";
 import { cn } from "@/utils/cn";
 import InboxFolderTabs from "./InboxNav";
+import ConversationInsight from "./ConversationInsight";
 import EmailList, { leadDisplayName } from "./EmailList";
 import EmailThread, { threadSubject, type ThreadMessage } from "./EmailThread";
 import ReplyComposer from "./ReplyComposer";
@@ -55,7 +56,9 @@ import {
 import { crmFetch } from "@/components/crm/crm-utils";
 import { useDialogs } from "@/components/DialogProvider";
 import { SENT_FOR_APPROVAL } from "@/lib/crm/approvalRules";
+import type { ThreadAttention } from "@/lib/inbox/attention.server";
 import type { InboxMessageRow } from "@/lib/inbox/queries";
+import type { ThreadSummary } from "@/lib/inbox/threadSummary";
 import { inboxCrmStepLabel, type InboxCrmContext } from "@/lib/linkedin/messages/crmContext";
 
 type ThreadResponse = {
@@ -74,6 +77,8 @@ type ThreadResponse = {
   replyAllCc?: { email: string; name: string | null }[];
   /** Absent on an older thread payload; then fetched from the crm-context route. */
   crm?: InboxCrmContext | null;
+  attention: ThreadAttention | null;
+  summary: ThreadSummary | null;
 };
 
 /** Polling window for the regenerated draft after a reclassification. */
@@ -86,6 +91,7 @@ const STATUS_GROUP_TONE: Record<string, BadgeTone> = { interested: "green", not_
 /** What an empty folder means, when no search or filter is narrowing it. */
 const SECTION_EMPTY: Record<InboxSectionKey, string> = {
   inbox: "Replies to your campaigns land here as they arrive.",
+  needsReply: "Every email has an answer.",
   replied: "Replies from leads, without the out-of-office auto-replies.",
   outOfOffice: "Auto-replies and out-of-office notices collect here.",
   pendingApproval: "AI-drafted replies waiting for your review show up here.",
@@ -105,7 +111,7 @@ export default function InboxClient() {
   const [selected, setSelected] = useState<InboxMessageRow | null>(null);
   const [thread, setThread] = useState<ThreadResponse | null>(null);
   const [threadLoading, setThreadLoading] = useState(false);
-  const [counts, setCounts] = useState<{ inbox?: number; important?: number; scheduled?: number }>({});
+  const [counts, setCounts] = useState<{ inbox?: number; needsReply?: number; important?: number; scheduled?: number }>({});
   const [crmContext, setCrmContext] = useState<InboxCrmContext | null>(null);
   const [crmCategories, setCrmCategories] = useState<CrmCategoryOption[]>([]);
   /** The CRM draft the operator chose to send as; resolved against the live context below. */
@@ -245,6 +251,18 @@ export default function InboxClient() {
     return () => observer.disconnect();
   }, [loading, rows.length, total, page, section, debouncedSearch, filters, fetchRows]);
 
+  /** New flags for a conversation: shown on it and its row, and "Needs reply" is read again when it left or joined. */
+  const applyAttention = useCallback((leadId: string, attention: ThreadAttention | null) => {
+    setThread((prev) => (prev && prev.lead.id === leadId ? { ...prev, attention } : prev));
+    const waiting = attention?.needsReply ? attention : null;
+    if (section === "needsReply" && Boolean(waiting) !== rows.some((row) => row.leadId === leadId)) {
+      setPage(1);
+      void fetchRows(section, debouncedSearch, 1, false, filters);
+      return;
+    }
+    setRows((prev) => prev.map((row) => (row.leadId === leadId ? { ...row, attention: row.id === attention?.messageId ? waiting : null } : row)));
+  }, [section, rows, debouncedSearch, filters, fetchRows]);
+
   async function openLead(row: InboxMessageRow) {
     setSelected(row);
     // A CRM draft belongs to the lead it was drafted for: never carry it over.
@@ -326,6 +344,8 @@ export default function InboxClient() {
     if (sent?.approval) void dialogs.alert({ title: "Sent for approval", description: SENT_FOR_APPROVAL });
     setActiveDraftId(null);
     if (selected) void openLead(selected);
+    // The answer took it off "Needs reply" (one sent for approval did not).
+    if (!sent?.approval) applyAttention(leadId, thread.attention && { ...thread.attention, needsReply: false, overdue: false });
   }
 
   const leadName = thread ? leadDisplayName(thread.lead.firstName, thread.lead.lastName, thread.lead.email) : "";
@@ -487,7 +507,7 @@ export default function InboxClient() {
             <EmptyState
               compact
               icon={RiInboxLine}
-              title={section === "inbox" ? "No replies yet" : `Nothing in ${sectionLabel}`}
+              title={section === "inbox" ? "No replies yet" : section === "needsReply" ? "Nothing is waiting for a reply" : `Nothing in ${sectionLabel}`}
               description={SECTION_EMPTY[section]}
             />
           )
@@ -498,7 +518,8 @@ export default function InboxClient() {
               selectedId={selected?.id ?? null}
               onSelect={openLead}
               loading={firstLoad}
-              suppressDateDividers={section === "scheduled"}
+              suppressDateDividers={section === "scheduled" || section === "needsReply"}
+              showWaiting={section === "needsReply"}
               bundleAutomated={section === "inbox" || section === "replied"}
             />
             <div ref={sentinelRef} className="h-4" />
@@ -576,6 +597,14 @@ export default function InboxClient() {
               subtitle={[thread.lead.company, thread.lead.email].filter(Boolean).join(" · ")}
               extra={thread.ccs.length > 0 ? `Cc: ${thread.ccs.join(", ")}` : undefined}
               actions={headerActions(thread.lead.id)}
+            />
+            <ConversationInsight
+              key={`${thread.lead.id}-${lastMessage?.id ?? ""}`}
+              contactId={thread.lead.id}
+              messages={thread.messages}
+              summary={thread.summary}
+              attention={thread.attention}
+              onAttention={applyAttention}
             />
             <div aria-busy={threadRefreshing || undefined} className={cn("min-h-0 flex-1 overflow-y-auto transition-opacity", threadRefreshing && "opacity-60")}>
               <EmailThread messages={thread.messages} leadName={leadName} leadEmail={thread.lead.email} onToggleImportant={handleToggleImportant} />

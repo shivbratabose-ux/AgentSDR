@@ -60,6 +60,8 @@ export const SCOPED_TABLES: readonly ScopedTable[] = [
   snake("crm_notes"),
   snake("crm_tasks"),
   snake("crm_webhook_events"),
+  // Master Inbox: each conversation's AI summary and "no reply needed" mark
+  snake("inbox_thread_insights"),
   // Tables (grid)
   snake("grid_folders"),
   snake("grid_workbooks"),

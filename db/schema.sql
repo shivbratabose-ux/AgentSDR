@@ -2723,6 +2723,30 @@ CREATE TABLE public.import_runs (
 );
 
 --
+-- Name: inbox_thread_insights; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.inbox_thread_insights (
+    organization_id uuid NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    contact_id uuid NOT NULL,
+    summary text,
+    open_points jsonb DEFAULT '[]'::jsonb NOT NULL,
+    urgency text,
+    urgency_reason text,
+    covered_message_id uuid,
+    covered_message_at timestamp with time zone,
+    model text,
+    summarized_at timestamp with time zone,
+    handled_message_id uuid,
+    handled_by_user_id uuid,
+    handled_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT inbox_thread_insights_urgency_chk CHECK ((urgency = ANY (ARRAY['high'::text, 'normal'::text, 'low'::text])))
+);
+
+--
 -- Name: invitations; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -4234,6 +4258,13 @@ ALTER TABLE ONLY public.import_runs
     ADD CONSTRAINT import_runs_pkey PRIMARY KEY (id);
 
 --
+-- Name: inbox_thread_insights inbox_thread_insights_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inbox_thread_insights
+    ADD CONSTRAINT inbox_thread_insights_pkey PRIMARY KEY (id);
+
+--
 -- Name: invitations invitations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5733,6 +5764,18 @@ CREATE INDEX import_runs_created_idx ON public.import_runs USING btree (created_
 --
 
 CREATE INDEX import_runs_organization_idx ON public.import_runs USING btree (organization_id);
+
+--
+-- Name: inbox_thread_insights_contact_uq; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX inbox_thread_insights_contact_uq ON public.inbox_thread_insights USING btree (contact_id);
+
+--
+-- Name: inbox_thread_insights_organization_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX inbox_thread_insights_organization_idx ON public.inbox_thread_insights USING btree (organization_id);
 
 --
 -- Name: invitations_email_idx; Type: INDEX; Schema: public; Owner: -
@@ -7467,6 +7510,20 @@ ALTER TABLE ONLY public.import_runs
 
 ALTER TABLE ONLY public.import_runs
     ADD CONSTRAINT import_runs_organization_fk FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
+
+--
+-- Name: inbox_thread_insights inbox_thread_insights_contact_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inbox_thread_insights
+    ADD CONSTRAINT inbox_thread_insights_contact_id_fkey FOREIGN KEY (contact_id) REFERENCES public.crm_leads(id) ON DELETE CASCADE;
+
+--
+-- Name: inbox_thread_insights inbox_thread_insights_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inbox_thread_insights
+    ADD CONSTRAINT inbox_thread_insights_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id);
 
 --
 -- Name: invitations invitations_inviter_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -

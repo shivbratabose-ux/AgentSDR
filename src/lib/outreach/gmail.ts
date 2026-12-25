@@ -10,6 +10,7 @@ import MailComposer from "nodemailer/lib/mail-composer";
 import { encode } from "js-base64";
 import { requirePlatformCredentials } from "@/lib/platform/credentials";
 import { googleServiceAccount } from "@/lib/platform/clients";
+import { machineMailFromHeaders, type MachineMail } from "@/lib/email/machineMail";
 import type { EmailAddress } from "@/lib/email/recipients";
 import { parseAddressHeader } from "./addressHeader";
 import { EmailSendError } from "./sendErrors";
@@ -290,6 +291,8 @@ export type InboundMessage = {
   inReplyTo: string | null;
   /** The Message-IDs it refers to, oldest first (Microsoft 365 only: Gmail threads by itself). */
   references?: string[];
+  /** Set when a program sent it (an auto-reply, a newsletter), from its headers. */
+  machine?: MachineMail | null;
   internalDate: Date | null;
 };
 
@@ -396,6 +399,7 @@ export async function fetchNewInboundMessages(
       bodyText: extractBodyText(msg.data.payload ?? undefined),
       messageId: header("Message-Id"),
       inReplyTo: header("In-Reply-To"),
+      machine: machineMailFromHeaders(header),
       internalDate: msg.data.internalDate ? new Date(Number(msg.data.internalDate)) : null,
     });
   }
