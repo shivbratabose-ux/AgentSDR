@@ -16,8 +16,7 @@ import { companies, people } from "@/lib/leads/schema";
 import { personVariables } from "@/lib/leads/variables";
 import { mailboxes, outreachLeads, outreachEmails, outreachCampaigns, outreachMailboxQueue } from "./schema";
 import type { SequenceStep } from "./schema";
-import { sendEmail } from "./gmail";
-import { isPlatformConnected } from "@/lib/platform/credentials";
+import { connectedMailProviders, sendEmail } from "./mail";
 import { isSuppressed } from "./suppression";
 import { isWithinWorkingHours } from "./workingHours";
 import { channelRules } from "@/lib/channels/rules.server";
@@ -96,10 +95,11 @@ export async function runSchedulerTick(options: { send?: SendFunction; now?: Dat
 }
 
 async function tickOrganization(result: TickResult, now: Date, send: SendFunction, injectedSender: boolean) {
-  // An injected sender (tests) bypasses Gmail entirely, so only the real one needs credentials.
-  // Google is connected per organization: one without it is skipped, not the whole tick.
-  if (!injectedSender && !(await isPlatformConnected("google"))) {
-    console.log(`[outreach/scheduler] Google Workspace is not connected for organization ${currentOrganizationId()}; skipped`);
+  // An injected sender (tests) bypasses the mail providers entirely, so only the real one needs credentials.
+  // They are connected per organization: one without any is skipped, not the whole tick.
+  const providers = injectedSender ? null : await connectedMailProviders();
+  if (providers?.length === 0) {
+    console.log(`[outreach/scheduler] No email provider is connected for organization ${currentOrganizationId()}; skipped`);
     return;
   }
 
@@ -118,6 +118,7 @@ async function tickOrganization(result: TickResult, now: Date, send: SendFunctio
   for (const { mailboxId } of queuedMailboxIds) {
     const [mailbox] = await db.select().from(mailboxes).where(and(inOrg(mailboxes), eq(mailboxes.id, mailboxId))).limit(1);
     if (!mailbox || mailbox.status !== "connected") continue;
+    if (providers && !providers.includes(mailbox.provider)) continue;
 
     if (mailbox.nextEmailTime && mailbox.nextEmailTime > now) {
       result.skippedThrottle += 1;

@@ -41,6 +41,7 @@ What runs inside the app, and how often:
 | Email sending | A loop inside the app, every minute, in production only | [Email campaigns](/email/campaigns) |
 | Daily email queue | A scheduled job inside the app, once a day per organization, at the start of its day | [Email campaigns](/email/campaigns) |
 | Renewing Gmail push notifications | Part of the same daily job (they expire after about 7 days) | [Gmail reply sync](/integrations/gmail-reply-sync) |
+| Reading Microsoft 365 mailboxes | A scheduled job inside the app, every 2 minutes, in production only | [Microsoft 365](/integrations/microsoft-365) |
 | LinkedIn invitations and follow-ups | A scheduled job inside the app, every 30 minutes | [LinkedIn campaigns](/linkedin/campaigns) |
 | WhatsApp campaign sends | A loop inside the app, every 30 seconds, in production only | [WhatsApp campaigns](/whatsapp/campaigns) |
 | Enrichment (Tables cells) | A worker inside the app, always on | [Enrichment](/tables/enrichment) |
@@ -100,7 +101,8 @@ flowchart TD
      [Unipile](/integrations/unipile), within each account's daily limit.
    - **WhatsApp.** The 30-second loop sends one step per number per tick.
 5. **Reply arrives.** Gmail pushes a notification when mail comes in
-   ([Gmail reply sync](/integrations/gmail-reply-sync)), and Unipile posts a
+   ([Gmail reply sync](/integrations/gmail-reply-sync)), Microsoft 365 mailboxes
+   are read every two minutes, and Unipile posts a
    webhook for LinkedIn and WhatsApp messages. Webhooks are verified, and
    events for accounts that do not belong to the organization are dropped.
 6. **One conversation.** A reply on any channel lands in the same CRM
@@ -201,6 +203,7 @@ flowchart LR
 | Service | When data leaves | What goes |
 |---|---|---|
 | [Google Workspace](/integrations/google-workspace) | A campaign or manual email sends; replies and bounces are read | The email you send, and the mailbox content that Gmail returns. |
+| [Microsoft 365](/integrations/microsoft-365) | A campaign or manual email sends; replies and bounces are read | The email you send, and the mailbox content that Microsoft returns. |
 | [Unipile](/integrations/unipile) | LinkedIn and WhatsApp sends, account sync, searches | Message text and the profile or number being contacted. |
 | [OpenRouter](/integrations/openrouter) | Reply classification, drafting, AI columns, call transcription | The reply and its conversation, the lead's details, your knowledge and instructions; for transcription, the call audio. It is your own key, so the usage is billed to you. |
 | [Cloudflare R2](/integrations/cloudflare-r2) | A [WhatsApp call](/whatsapp/calling) is recorded | The recording, to your bucket. It is read back only through short-lived signed links. |

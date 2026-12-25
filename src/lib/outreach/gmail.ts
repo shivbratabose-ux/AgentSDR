@@ -288,6 +288,8 @@ export type InboundMessage = {
   bodyText: string | null;
   messageId: string | null;
   inReplyTo: string | null;
+  /** The Message-IDs it refers to, oldest first (Microsoft 365 only: Gmail threads by itself). */
+  references?: string[];
   internalDate: Date | null;
 };
 

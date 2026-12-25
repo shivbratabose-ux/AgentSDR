@@ -4,7 +4,7 @@
  * dropped after the request went out ("uncertain", sendErrors.ts), or the
  * bookkeeping after a successful send failed.
  *
- * Gmail's Sent folder is the truth. Found there: the row becomes `sent` and the
+ * The mailbox's Sent folder is the truth. Found there: the row becomes `sent` and the
  * lead moves on, exactly as if the tick had finished. Not there: it never went
  * out, so the row becomes `failed` and the lead is tried again (or fails after
  * MAX_SEND_ATTEMPTS). If Sent cannot be read for SETTLE_GIVE_UP_MS, the lead
@@ -22,7 +22,8 @@ import { isMigrationControlPaused } from "@/lib/migration/controls";
 import { inOrg, runInOrganization } from "@/lib/tenancy/scope";
 import { mailboxes, outreachCampaigns, outreachEmails, outreachLeads } from "./schema";
 import { leadsInOrg } from "./orgScope";
-import { findSentMessage } from "./gmail";
+import { findSentMessage } from "./mail";
+import { MAIL_PROVIDER_LABEL } from "./mailProvider";
 import { advanceLeadAfterSend, failLead } from "./leadProgress";
 import { errorMessage, MAX_SEND_ATTEMPTS } from "./sendErrors";
 
@@ -53,13 +54,11 @@ export async function reconcileUnsettledSends(options: { now?: Date; find?: type
     .orderBy(asc(outreachEmails.createdAt))
     .limit(BATCH);
 
-  const googleConnected = new Map<string, boolean>();
   for (const row of rows) {
     result.checked += 1;
     try {
       await runInOrganization(row.organizationId, async () => {
-        if (!googleConnected.has(row.organizationId)) googleConnected.set(row.organizationId, await isPlatformConnected("google"));
-        await settle(row.emailId, now, find, googleConnected.get(row.organizationId)!, result);
+        await settle(row.emailId, now, find, result);
       });
     } catch (err) {
       result.errors += 1;
@@ -73,7 +72,6 @@ async function settle(
   emailId: string,
   now: Date,
   find: typeof findSentMessage,
-  googleConnected: boolean,
   result: ReconcileResult,
 ) {
   const [row] = await db
@@ -97,7 +95,7 @@ async function settle(
   let found: Awaited<ReturnType<typeof findSentMessage>> = null;
   let unreadable: string | null = null;
   if (!mailbox || !row.to) unreadable = "its mailbox or recipient is gone";
-  else if (!googleConnected) unreadable = "Google Workspace is not connected";
+  else if (!(await isPlatformConnected(mailbox.provider))) unreadable = `${MAIL_PROVIDER_LABEL[mailbox.provider]} is not connected`;
   else {
     try {
       found = await find(mailbox.emailAddress, { to: row.to, subject: email.subject, sendId: email.id, after: claimedAt });

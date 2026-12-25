@@ -11,13 +11,14 @@ import { EmptyState } from "@/components/page/EmptyState";
 import { ACCOUNTS_PAGE_SIZE, AccountsFrame, AccountsNoMatch, AccountsPager, type AccountFilter } from "@/components/settings/AccountsOverview";
 import AddMailboxButton from "./AddMailboxButton";
 import MailboxTable from "./MailboxTable";
+import { MAIL_PROVIDER_LABEL, type MailProvider } from "@/lib/outreach/mailProvider";
 import type { mailboxes } from "@/lib/outreach/schema";
 
 type Mailbox = typeof mailboxes.$inferSelect;
 
 const healthy = (m: Mailbox) => m.status === "connected";
 
-export default function MailboxesPageClient({ mailboxes, sendGapMinutes }: { mailboxes: Mailbox[]; sendGapMinutes: [number, number] }) {
+export default function MailboxesPageClient({ mailboxes, sendGapMinutes, providers }: { mailboxes: Mailbox[]; sendGapMinutes: [number, number]; providers: MailProvider[] }) {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<AccountFilter>("all");
   const [page, setPage] = useState(0);
@@ -55,10 +56,10 @@ export default function MailboxesPageClient({ mailboxes, sendGapMinutes }: { mai
           <EmptyState
             icon={RiMailLine}
             title="No mailboxes yet"
-            description="Add a Google Workspace address authorised for sending, and campaigns can start sending from it."
+            description={`Add a ${providers.map((provider) => MAIL_PROVIDER_LABEL[provider]).join(" or ")} address authorised for sending, and campaigns can start sending from it.`}
             action={
               <div className="flex flex-wrap items-center justify-center gap-2">
-                <AddMailboxButton />
+                <AddMailboxButton providers={providers} />
                 <DocsLink page="email/connect#add-a-mailbox" />
               </div>
             }

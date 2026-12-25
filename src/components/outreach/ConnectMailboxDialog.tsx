@@ -7,9 +7,16 @@ import { RiCheckLine, RiLoader4Line, RiMailAddLine } from "@remixicon/react";
 import * as Button from "@/components/alignui/button";
 import * as Input from "@/components/alignui/input";
 import * as Modal from "@/components/alignui/modal";
+import * as SegmentedControl from "@/components/alignui/segmented-control";
 import * as Textarea from "@/components/alignui/textarea";
 import { DocsLink } from "@/components/page/DocsLink";
 import { Callout, Field } from "@/components/settings/SettingsKit";
+import { isMailProvider, MAIL_PROVIDER_LABEL, type MailProvider } from "@/lib/outreach/mailProvider";
+
+const PROVIDER_HELP: Record<MailProvider, string> = {
+  google: "Must be authorised for our app's client ID in the Workspace admin console (domain-wide delegation).",
+  microsoft: "The address the person signs in with. The app you registered in Microsoft Entra must be allowed to open this mailbox.",
+};
 
 type Stage = "form" | "testing" | "success" | "failed";
 
@@ -18,8 +25,9 @@ type Stage = "form" | "testing" | "success" | "failed";
  * stacks correctly over the Settings pop-up: focus, Escape and outside-click
  * all belong to the top dialog.
  */
-export default function ConnectMailboxDialog({ onClose }: { onClose: () => void }) {
+export default function ConnectMailboxDialog({ providers, onClose }: { providers: MailProvider[]; onClose: () => void }) {
   const router = useRouter();
+  const [provider, setProvider] = useState<MailProvider>(providers[0] ?? "google");
   const [emailAddress, setEmailAddress] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [signatureHtml, setSignatureHtml] = useState("");
@@ -36,6 +44,7 @@ export default function ConnectMailboxDialog({ onClose }: { onClose: () => void 
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           emailAddress,
+          provider,
           displayName: displayName || undefined,
           signatureHtml: signatureHtml || undefined,
         }),
@@ -61,18 +70,28 @@ export default function ConnectMailboxDialog({ onClose }: { onClose: () => void 
       <Modal.Content size="max-w-lg" hideClose={testing} onEscapeKeyDown={(event) => testing && event.preventDefault()}>
         <Modal.Header icon={RiMailAddLine}>
           <Modal.Title>Add a mailbox</Modal.Title>
-          <Modal.Description>A Google Workspace address already authorised for sending. It is tested before it is saved.</Modal.Description>
-          <DocsLink page="email/connect#add-a-mailbox" appearance="inline" className="mt-1.5 text-paragraph-xs" />
+          <Modal.Description>{`A ${MAIL_PROVIDER_LABEL[provider]} address already authorised for sending.`} It is tested before it is saved.</Modal.Description>
+          {provider === "google" && <DocsLink page="email/connect#add-a-mailbox" appearance="inline" className="mt-1.5 text-paragraph-xs" />}
         </Modal.Header>
 
         {(stage === "form" || stage === "failed") && (
           <form onSubmit={handleConnect} className="flex min-h-0 flex-col">
             <Modal.Body className="space-y-4">
+              {providers.length > 1 && (
+                <SegmentedControl.Root value={provider} onValueChange={(value) => { if (isMailProvider(value)) setProvider(value); }}>
+                  <SegmentedControl.List aria-label="Whose mailbox it is">
+                    {providers.map((key) => (
+                      <SegmentedControl.Trigger key={key} value={key}>{MAIL_PROVIDER_LABEL[key]}</SegmentedControl.Trigger>
+                    ))}
+                  </SegmentedControl.List>
+                </SegmentedControl.Root>
+              )}
+
               <Field
                 label="Email address"
                 htmlFor="mailbox-email"
                 required
-                description="Must be authorised for our app's client ID in the Workspace admin console (domain-wide delegation)."
+                description={PROVIDER_HELP[provider]}
               >
                 <Input.Root size="medium">
                   <Input.Wrapper>

@@ -152,6 +152,7 @@
               "integrations",
               "integrations/google-workspace",
               "integrations/gmail-reply-sync",
+              "integrations/microsoft-365",
               "integrations/unipile",
               "integrations/cloudflare-r2",
               "integrations/openrouter",

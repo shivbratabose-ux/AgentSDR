@@ -109,7 +109,7 @@ export function parseBouncedRecipient(bodyText: string | null): string | null {
   const patterns = [
     /wasn't delivered to\s+([^\s]+@[^\s]+?)(?:\s+because|\s*$)/i,
     /delivering your message to\s+([^\s]+@[^\s]+?)\.\s/i,
-    /Your message to\s+([^\s]+@[^\s]+?)\s+(?:couldn't be delivered|has been blocked)/i,
+    /Your message to\s+([^\s]+@[^\s]+?)\s+(?:couldn['’]t be delivered|has been blocked)/i,
     /^\s*Recipient Address:\s*([^\s]+@[^\s]+)/im,
     /address\(es\) failed:\s*\n+\s*([^\s]+@[^\s]+)/i,
     /recipients failed permanently:\s*\n+\s*\*?\s*([^\s]+@[^\s]+)/i,
@@ -118,8 +118,9 @@ export function parseBouncedRecipient(bodyText: string | null): string | null {
   for (const pattern of patterns) {
     const match = bodyText.match(pattern);
     if (match) {
-      const address = match[1].trim().toLowerCase().replace(/^[<]+|[>.,;]+$/g, "");
-      if (address.includes("@")) return address;
+      // The bare address: Outlook writes it as foo@bar.com<mailto:foo@bar.com>.
+      const address = match[1].match(/[^\s<>[\](),;:"]+@[^\s<>[\](),;:"]+/)?.[0].toLowerCase().replace(/\.+$/, "");
+      if (address) return address;
     }
   }
   return null;
@@ -305,7 +306,7 @@ async function senderOwnsThreadInDb(mailboxAddress: string, threadId: string, se
 }
 
 /** Stands in for the text of a reply that has none (only attachments or images, an empty auto-reply). */
-export const EMPTY_REPLY_TEXT = "(This reply has no text. It may hold only attachments or images; open it in Gmail to see it.)";
+export const EMPTY_REPLY_TEXT = "(This reply has no text. It may hold only attachments or images; open it in the mailbox to see it.)";
 
 /**
  * The text the CRM stores for a reply. A reply without text is still a reply:

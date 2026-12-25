@@ -13,6 +13,7 @@ import { runDueFollowUpDrafts } from "@/lib/crm/dueFollowUpDrafts";
 import { closeFinishedQuietRecords } from "@/lib/crm/finishedClose";
 import { runMeetingSync } from "@/lib/meetings/calendarSync";
 import { rescoreAllLeads, scoreStaleLeads } from "@/lib/scoring/jobs.server";
+import { syncOutlookInboxes } from "@/lib/outreach/outlookInbox";
 import { pruneClaims } from "./claims";
 import type { PlatformJobName } from "./schedules";
 
@@ -56,6 +57,10 @@ export async function startPlatformJob(name: PlatformJobName): Promise<StartedJo
         summary = await replayLinkedinWebhooks(100, undefined);
       });
       return { body: { ok: true, runId, summary }, done };
+    }
+    case "outlook-inbox-sync": {
+      const summary = await syncOutlookInboxes();
+      return { body: { ok: true, summary }, done: finished };
     }
     case "crm-auto-follow-ups": {
       const summary = await runCrmAutoFollowUps();

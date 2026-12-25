@@ -4,8 +4,10 @@ import { db } from "@/lib/db";
 import { inboxContacts, inboxMessages } from "@/lib/inbox/schema";
 import { people } from "@/lib/leads/schema";
 import { connections as linkedinConnections, messages as linkedinMessages } from "@/lib/linkedin/schema";
-import { isPlatformConnected, isPlatformNotConnectedError } from "@/lib/platform/credentials";
-import { sendEmail } from "@/lib/outreach/gmail";
+import { isPlatformNotConnectedError } from "@/lib/platform/credentials";
+import { GraphError } from "@/lib/platform/microsoft";
+import { mailboxNotConnectedReason, mailboxProvider, sendEmail } from "@/lib/outreach/mail";
+import { EmailSendError } from "@/lib/outreach/sendErrors";
 import { sendMessage as sendLinkedInMessage } from "@/services/unipile.service";
 import {
   deliverWhatsappFromCrm,
@@ -64,7 +66,7 @@ import { workflowStateAfterOffScriptSend } from "./manualOutbound";
 export { resolveExtraRecipients } from "./draftEnvelope";
 
 export type NormalizedCrmSendResult = {
-  provider: "gmail" | "unipile";
+  provider: "gmail" | "outlook" | "unipile";
   providerMessageId: string | null;
   providerThreadId: string | null;
   rfcMessageId: string | null;
@@ -154,12 +156,23 @@ export class DefiniteCrmSendError extends Error {
 function providerErrorIsDefinite(error: unknown): boolean {
   // Nothing was submitted: the platform was never connected.
   if (error instanceof DefiniteCrmSendError || isPlatformNotConnectedError(error)) return true;
+  if (error instanceof EmailSendError) {
+    // Before the send request nothing can have gone out; a Graph error on it is
+    // only passed on for a refusal (graphMail.ts), after its draft was removed.
+    if (error.phase !== "send" || error.original instanceof GraphError) return true;
+    return providerStatusIsDefinite(error.original);
+  }
   return providerStatusIsDefinite(error);
+}
+
+async function emailSendProvider(accountRef: string): Promise<"gmail" | "outlook"> {
+  return (await mailboxProvider(accountRef)) === "microsoft" ? "outlook" : "gmail";
 }
 
 export const sendThroughCrmProvider: CrmSendAdapter = async (input) => {
   if (input.channel === "email") {
-    if (!(await isPlatformConnected("google"))) throw new DefiniteCrmSendError("Google Workspace is not connected — connect it in Settings → Email → Connection");
+    const notConnected = await mailboxNotConnectedReason(input.accountRef);
+    if (notConnected) throw new DefiniteCrmSendError(notConnected);
     if (!input.recipientEmail) throw new DefiniteCrmSendError("The Person has no Email address");
     if (!input.subject) throw new DefiniteCrmSendError("Email subject is required");
     const result = await sendEmail({
@@ -175,7 +188,7 @@ export const sendThroughCrmProvider: CrmSendAdapter = async (input) => {
       threadId: input.providerThreadId ?? undefined,
     });
     return {
-      provider: "gmail",
+      provider: await emailSendProvider(input.accountRef),
       providerMessageId: result.id,
       providerThreadId: result.threadId,
       rfcMessageId: result.messageId,
@@ -385,7 +398,7 @@ async function prepareSend(tx: CrmTransaction, input: {
     inReplyTo: thread.inReplyTo,
     ...(draft.channel === "email" ? { ccEmails: extras.cc, bccEmails: extras.bcc, references: thread.references } : {}),
   };
-  const provider = crmChannelSendProvider(draft.channel);
+  const provider = draft.channel === "email" ? await emailSendProvider(conversation.accountRef) : crmChannelSendProvider(draft.channel);
   const actorType: CrmSendActorType = input.sender.kind === "system" ? "system" : "authenticated_operator";
   const [attempt] = existingAttempt
     ? await tx.update(crmSendAttempts).set({
@@ -814,7 +827,7 @@ export async function reconcileDeliveryUncertain(input: {
       personId: scope.record.personId,
       request,
     }, {
-      provider: scope.attempt.provider as "gmail" | "unipile",
+      provider: scope.attempt.provider as NormalizedCrmSendResult["provider"],
       providerMessageId: input.providerMessageId ?? scope.attempt.providerMessageId,
       providerThreadId: request.providerThreadId,
       rfcMessageId: scope.attempt.providerRequestId,

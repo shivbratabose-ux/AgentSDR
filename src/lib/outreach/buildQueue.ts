@@ -27,6 +27,7 @@
  */
 import { and, asc, desc, eq, inArray, lte, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
+import { connectedMailProviders } from "./mail";
 import { mailboxes, outreachCampaigns, outreachLeads, outreachMailboxQueue } from "./schema";
 import { isSameLocalDay } from "./workingHours";
 import { isMigrationControlPaused } from "@/lib/migration/controls";
@@ -81,12 +82,16 @@ async function buildOrganizationQueues(): Promise<BuildQueueResult> {
   // Wipe yesterday's leftover queue — safe to do unconditionally, a rebuild
   // always supersedes whatever was queued before.
   await db.delete(outreachMailboxQueue).where(inArray(outreachMailboxQueue.mailboxId, orgMailboxIds()));
-  const connectedMailboxes = await db
+  const providers = await connectedMailProviders();
+  const connectedMailboxes = (await db
     .select()
     .from(mailboxes)
     .where(and(inOrg(mailboxes), eq(mailboxes.status, "connected")))
     // A fixed order, so the round robin starts from the same mailbox every build.
-    .orderBy(asc(mailboxes.createdAt), asc(mailboxes.emailAddress));
+    .orderBy(asc(mailboxes.createdAt), asc(mailboxes.emailAddress)))
+    // With one of two providers disconnected, its mailboxes cannot send: no
+    // lead waits on them. With none, the queue is built as before and waits.
+    .filter((mailbox) => providers.length === 0 || providers.includes(mailbox.provider));
 
   // Reset each mailbox's daily counter only if it hasn't already been reset
   // today (in that mailbox's own working-hours timezone) — build-queue must

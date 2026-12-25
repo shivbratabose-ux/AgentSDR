@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getMailbox } from "@/lib/outreach/mailboxes";
-import { sendEmail } from "@/lib/outreach/gmail";
+import { sendEmail } from "@/lib/outreach/mail";
 import { withOrgContext, authContextErrorResponse } from "@/lib/auth/context";
 import { requireReviewerWhileApprovalOn } from "@/lib/crm/approvals.server";
 

@@ -3066,7 +3066,9 @@ CREATE TABLE public.outreach_mailboxes (
     created_at timestamp with time zone DEFAULT now(),
     updated_at timestamp with time zone DEFAULT now(),
     working_hours jsonb DEFAULT '{"days": {"friday": {"to": "18:00", "from": "09:00", "enabled": true}, "monday": {"to": "18:00", "from": "09:00", "enabled": true}, "sunday": {"to": "18:00", "from": "09:00", "enabled": false}, "tuesday": {"to": "18:00", "from": "09:00", "enabled": true}, "saturday": {"to": "18:00", "from": "09:00", "enabled": false}, "thursday": {"to": "18:00", "from": "09:00", "enabled": true}, "wednesday": {"to": "18:00", "from": "09:00", "enabled": true}}, "timezone": "America/New_York"}'::jsonb NOT NULL,
-    organization_id uuid NOT NULL
+    organization_id uuid NOT NULL,
+    provider text DEFAULT 'google'::text NOT NULL,
+    CONSTRAINT outreach_mailboxes_provider_chk CHECK ((provider = ANY (ARRAY['google'::text, 'microsoft'::text])))
 );
 
 --

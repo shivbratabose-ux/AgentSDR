@@ -1,5 +1,5 @@
 /**
- * What a failed Gmail send means for the lead. Pure (no Gmail, no database) so
+ * What a failed email send (Gmail or Microsoft 365) means for the lead. Pure (no Gmail, no database) so
  * the rules are tested on their own.
  *
  * The unique (lead, step) row in outreach_emails is the claim that keeps a
@@ -43,8 +43,12 @@ export type SendFailure = { kind: SendFailureKind; message: string };
 /** Network errors raised before a single byte of the request left this machine. */
 const NEVER_CONNECTED = new Set(["EAI_AGAIN", "ENOTFOUND", "ECONNREFUSED", "EHOSTUNREACH", "ENETUNREACH"]);
 
-/** Google's answers that mean this mailbox may not send (or sign in) at all. */
-const MAILBOX_REFUSED = /unauthorized_client|invalid_grant|access_denied|delegation denied|mail service not enabled/i;
+/** Google's and Microsoft's answers that mean this mailbox may not send (or sign in) at all. */
+const MAILBOX_REFUSED = new RegExp([
+  "unauthorized_client|invalid_grant|access_denied|delegation denied|mail service not enabled",
+  "sign_in_failed|ErrorAccessDenied|ErrorSendAsDenied|ErrorInvalidUser",
+  "MailboxNotEnabledForRESTAPI|ErrorMessageSubmissionBlocked|ErrorQuotaExceeded",
+].join("|"), "i");
 
 export function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);

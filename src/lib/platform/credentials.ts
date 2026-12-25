@@ -20,6 +20,7 @@ import {
 } from "./catalog";
 import { uploadMissingLangfusePrompts } from "@/lib/observability/langfusePrompts";
 import { registerUnipileWebhooks, unipileWebhookEndpoints, unregisterUnipileWebhooks, type UnipileWebhookEndpoint } from "./unipileWebhooks";
+import { normalizeTenantId } from "./microsoft";
 import { verifyPlatformCredentials } from "./verify";
 import { currentOrganizationId, inOrg } from "@/lib/tenancy/scope";
 
@@ -307,6 +308,19 @@ function normalize<K extends PlatformKey>(key: K, raw: Record<string, string>): 
       clientEmail: text("clientEmail"),
       privateKey: text("privateKey"),
       gmailWatchTopic: text("gmailWatchTopic"),
+    };
+    return value as PlatformCredentials[K];
+  }
+  if (key === "microsoft") {
+    const clientId = text("clientId").toLowerCase();
+    if (clientId && !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(clientId)) {
+      throw new Error("Application (client) ID must look like 00000000-0000-0000-0000-000000000000");
+    }
+    const tenantId = text("tenantId");
+    const value: PlatformCredentials["microsoft"] = {
+      tenantId: tenantId && normalizeTenantId(tenantId),
+      clientId,
+      clientSecret: text("clientSecret"),
     };
     return value as PlatformCredentials[K];
   }

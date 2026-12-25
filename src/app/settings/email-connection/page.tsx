@@ -6,17 +6,9 @@ export const dynamic = "force-dynamic";
 export default function Page() {
   return (
     <ConnectionSettingsPage
-      platforms={[{ platform: "google" }]}
-      comingSoon={[
-        {
-          name: "Microsoft Outlook",
-          description: "Send and read email from Microsoft 365 and Outlook mailboxes, connected through Microsoft Azure.",
-          iconUrl: "/Integrations - Icon/microsoft.svg",
-          enables: ["Outlook mailboxes", "email campaigns", "inbox sync"],
-        },
-      ]}
+      platforms={[{ platform: "google" }, { platform: "microsoft" }]}
       title="Email connection"
-      description="The Google Workspace service account that sends and reads Gmail for every mailbox in Email → Accounts. Microsoft Outlook is coming soon."
+      description="What sends and reads mail for the mailboxes in Email → Mailboxes. Connect Google Workspace, Microsoft 365, or both."
     />
   );
 }

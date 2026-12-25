@@ -38,6 +38,7 @@ import { pickInRange } from "@/lib/channels/rules";
 import { linkedInAccounts } from "@/lib/linkedin/schema";
 import { isWithinWorkingHours as isWithinLinkedinHours, withOrganizationHours } from "@/lib/linkedin/workingHours";
 import { isMigrationControlPaused, type MigrationControl } from "@/lib/migration/controls";
+import { mailboxProvider } from "@/lib/outreach/mail";
 import { mailboxes } from "@/lib/outreach/schema";
 import { isWithinWorkingHours, mailboxHoursFromWeekly } from "@/lib/outreach/workingHours";
 import { isPlatformConnected } from "@/lib/platform/credentials";
@@ -87,12 +88,6 @@ const CHANNEL_PAUSE: Record<CrmChannel, MigrationControl> = {
   email: "emailOutbound",
   linkedin: "linkedinOutbound",
   whatsapp: "whatsappOutbound",
-};
-
-const PLATFORM: Record<CrmChannel, "google" | "unipile"> = {
-  email: "google",
-  linkedin: "unipile",
-  whatsapp: "unipile",
 };
 
 type DueCandidate = AutoFollowUpCandidate & { recordId: string };
@@ -445,7 +440,7 @@ type AccountSlot = { ok: false } | { ok: true; afterSend?: () => Promise<void> }
 /** Whether the account may send one follow-up now; for a mailbox it also takes the mailbox's turn. */
 async function takeAccountSlot(channel: CrmChannel, accountRef: string, now: Date): Promise<AccountSlot> {
   if (isMigrationControlPaused(CHANNEL_PAUSE[channel])) return { ok: false };
-  if (!(await isPlatformConnected(PLATFORM[channel]))) return { ok: false };
+  if (!(await isPlatformConnected(channel === "email" ? await mailboxProvider(accountRef) : "unipile"))) return { ok: false };
   if (!(await gapPassed(channel, accountRef, now))) return { ok: false };
 
   if (channel === "email") {

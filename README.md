@@ -138,6 +138,7 @@ Also inside: a lead database with custom fields, CSV and XLSX import with merge 
 | Service | Powers | Setup guide |
 |---|---|---|
 | Google Workspace | Sending and reading Gmail, through a service account | [Google Workspace](https://docs.agentsdr.ai/integrations/google-workspace) (with a 2-minute video) |
+| Microsoft 365 | Sending and reading Outlook mail, through your own Entra app | [Microsoft 365](https://docs.agentsdr.ai/integrations/microsoft-365) |
 | [Unipile](https://www.unipile.com) | LinkedIn and WhatsApp accounts, messaging and calling | [Unipile](https://docs.agentsdr.ai/integrations/unipile) |
 | [Cloudflare R2](https://www.cloudflare.com/developer-platform/r2/) | Call recordings and contact photos | [Cloudflare R2](https://docs.agentsdr.ai/integrations/cloudflare-r2) |
 | [OpenRouter](https://openrouter.ai) | Every AI feature, on your own key and any model | [OpenRouter](https://docs.agentsdr.ai/integrations/openrouter) |
@@ -308,7 +309,7 @@ Yes. It is open source and you host it yourself, so there are no seats, tiers or
 <details>
 <summary><b>Which email providers can it send from?</b></summary>
 
-Google Workspace mailboxes, connected once through a service account with domain-wide delegation. Each mailbox has its own daily limit (30 by default), sending hours and signature. Microsoft 365 is not supported yet.
+Google Workspace mailboxes, connected once through a service account with domain-wide delegation, and Microsoft 365 work mailboxes, connected once through an app in your Microsoft Entra directory. Each mailbox has its own daily limit (30 by default), sending hours and signature. Personal Gmail and Outlook.com addresses are not supported.
 </details>
 
 <details>

@@ -3,6 +3,7 @@ import "server-only";
 import { HeadBucketCommand, S3Client } from "@aws-sdk/client-s3";
 import { google } from "googleapis";
 import type { PlatformCredentials, PlatformKey } from "./catalog";
+import { GraphError, requestGraphToken } from "./microsoft";
 import { googleServiceAccount, r2Client } from "./clients";
 
 /**
@@ -16,6 +17,7 @@ export async function verifyPlatformCredentials<K extends PlatformKey>(
 ): Promise<void> {
   if (key === "unipile") return verifyUnipile(credentials as PlatformCredentials["unipile"]);
   if (key === "google") return verifyGoogle(credentials as PlatformCredentials["google"]);
+  if (key === "microsoft") return verifyMicrosoft(credentials as PlatformCredentials["microsoft"]);
   if (key === "r2") return verifyR2(credentials as PlatformCredentials["r2"]);
   if (key === "gologin") return verifyGoLogin(credentials as PlatformCredentials["gologin"]);
   if (key === "calcom") return verifyCalcom(credentials as PlatformCredentials["calcom"]);
@@ -129,6 +131,20 @@ async function verifyGoogle(credentials: PlatformCredentials["google"]): Promise
   const topic = credentials.gmailWatchTopic;
   if (topic && !/^projects\/[^/]+\/topics\/[^/]+$/.test(topic)) {
     throw new Error("Gmail Pub/Sub topic must look like projects/<project>/topics/<topic>");
+  }
+}
+
+/**
+ * A sign-in proves the directory, app and secret. Its permissions are not
+ * checked here: ones limited to chosen mailboxes in Exchange do not show in
+ * the token, and "Test connection" on each email account finds out.
+ */
+async function verifyMicrosoft(credentials: PlatformCredentials["microsoft"]): Promise<void> {
+  try {
+    await requestGraphToken(credentials);
+  } catch (error) {
+    if (error instanceof GraphError) throw new Error(error.detail);
+    throw new Error("Could not reach Microsoft to check these credentials");
   }
 }
 

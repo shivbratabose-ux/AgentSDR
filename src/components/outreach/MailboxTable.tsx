@@ -22,6 +22,7 @@ import * as Table from "@/components/alignui/table";
 import { CHANNEL_META } from "@/components/analytics/theme";
 import { AccountIdentity, PresenceDot } from "@/components/settings/AccountsOverview";
 import { Meter } from "@/components/settings/SettingsKit";
+import { MAIL_PROVIDER_LABEL } from "@/lib/outreach/mailProvider";
 import type { mailboxes } from "@/lib/outreach/schema";
 import { cn } from "@/utils/cn";
 import WorkingHoursModal from "./WorkingHoursModal";
@@ -170,7 +171,7 @@ function MailboxTableRow({ mailbox, sendGapMinutes }: { mailbox: Mailbox; sendGa
               {mailbox.emailAddress}
             </span>
           }
-          detail={mailbox.displayName || "No display name"}
+          detail={`${mailbox.displayName || "No display name"} · ${MAIL_PROVIDER_LABEL[mailbox.provider]}`}
           extra={
             note && (
               <p

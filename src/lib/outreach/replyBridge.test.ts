@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createStepLogger } from "@/lib/debugLog";
-import { ingestGmailReply } from "./replyBridge";
+import { toInboundMessage } from "./graphRules";
+import { ingestGmailReply, looksLikeBounceNotification, parseBouncedRecipient } from "./replyBridge";
 
 test("Gmail warm-up mail is ignored before Master Inbox and CRM ingestion", async () => {
   let stored = false;
@@ -489,4 +490,18 @@ test("a referred contact our campaign wrote to on the lead's thread replies on t
   });
   assert.deepEqual(owns, [["rep@sender-one.example.com", "priya-thread", "rahul@rb.in"]]);
   assert.deepEqual(attachedTo, [], "not filed under Priya");
+});
+
+test("the failed address of a Microsoft delivery report is read out of Outlook's text form", () => {
+  assert.equal(parseBouncedRecipient("Your message to gone@example.com<mailto:gone@example.com> couldn't be delivered."), "gone@example.com");
+  assert.equal(parseBouncedRecipient("Your message to gone@example.com couldn’t be delivered."), "gone@example.com");
+  assert.equal(parseBouncedRecipient("Recipient Address: <gone@example.com>."), "gone@example.com");
+});
+
+test("a delivery report from Exchange's own sender is recognised", () => {
+  const report = toInboundMessage({
+    id: "ndr", subject: "Undeliverable: Hello", from: { emailAddress: { address: "MicrosoftExchange329e71ec88ae4615bbc36ab6ce41109e@contoso.com", name: "Microsoft Outlook" } },
+    body: { content: "Your message to gone@example.com<mailto:gone@example.com> couldn't be delivered." },
+  });
+  assert.equal(looksLikeBounceNotification(report), true);
 });

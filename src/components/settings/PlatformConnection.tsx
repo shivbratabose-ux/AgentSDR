@@ -433,7 +433,7 @@ function SetupStepText({ step }: { step: SetupStep }) {
     <div className="flex min-w-0 flex-1 flex-col gap-1.5">
       <span>{step.text}</span>
       <div className="flex items-start gap-2 rounded-md bg-bg-white-0 p-2 ring-1 ring-inset ring-stroke-soft-200">
-        <code className="min-w-0 flex-1 select-all break-all font-mono text-paragraph-xs text-text-strong-950">{step.copy}</code>
+        <code className="min-w-0 flex-1 select-all whitespace-pre-wrap break-all font-mono text-paragraph-xs text-text-strong-950">{step.copy}</code>
         <Button.Root type="button" variant="neutral" mode="ghost" size="xxsmall" onClick={() => void copy(step.copy)}>
           <Button.Icon as={copied ? RiCheckLine : RiFileCopyLine} />
           {copied ? "Copied" : "Copy"}

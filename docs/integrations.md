@@ -42,6 +42,7 @@ Connecting, editing and disconnecting an integration needs the **owner** or
 | Integration | What it powers | Where to connect it in the app | Guide |
 |---|---|---|---|
 | Google Workspace | Email accounts, email campaigns, sending and reading Gmail | Settings, Email, Connection | [Google Workspace](integrations/google-workspace.mdx) |
+| Microsoft 365 | Email accounts, email campaigns, sending and reading Outlook mail | Settings, Email, Connection | [Microsoft 365](integrations/microsoft-365.mdx) |
 | Gmail reply sync (Pub/Sub, optional) | Picking up email replies | Same card: the "Gmail Pub/Sub topic" field | [Gmail reply sync](integrations/gmail-reply-sync.mdx) |
 | Unipile | LinkedIn accounts, invitations, messages and search; WhatsApp messaging and calling | Settings, LinkedIn, Connection (the same connection also shows under Settings, WhatsApp, Integrations) | [Unipile](integrations/unipile.mdx) |
 | Cloudflare R2 | WhatsApp call recordings and contact photos | Settings, WhatsApp, Integrations | [Cloudflare R2](integrations/cloudflare-r2.mdx) |

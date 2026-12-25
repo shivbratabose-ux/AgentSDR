@@ -112,7 +112,8 @@ first name.
 
 ## Platform integrations, not env
 
-Unipile, Google Workspace (Gmail service account), Cloudflare R2, for
+Unipile, Google Workspace (Gmail service account), Microsoft 365 (the
+organization's own Entra app), Cloudflare R2, for
 calling GoLogin and Cal.com, and Langfuse (prompts and tracing) are connected
 **per organization** from the Connection page of the channel each
 powers (Settings → Email / LinkedIn / WhatsApp; Langfuse on Settings → AI
@@ -627,6 +628,29 @@ changing a running campaign, an AI call, a WhatsApp group, automatic sending)
 starts its route with `requireReviewerWhileApprovalOn(ctx, "...")`. A new one
 must too. Pausing stays open to everyone. Prove it with
 `scripts/e2e/crm-approvals.ts` on a disposable local database.
+
+## Email providers: Gmail and Microsoft 365
+
+A sending mailbox is on one provider (`outreach_mailboxes.provider`,
+`scripts/add-mailbox-provider.ts`). Send, search Sent and test through
+`src/lib/outreach/mail.ts`, which picks `gmail.ts` or `graphMail.ts` by the
+mailbox; never call either directly from a feature, and never ask whether
+"google" is connected to decide if email works: check the mailbox's provider
+(`mailboxNotConnectedReason`) or `connectedMailProviders()`.
+
+Microsoft mail goes out as a draft that is then sent, so its id is known before
+anything can leave. An error before the send request means nothing went out; a
+5xx or no answer on it is uncertain and is settled from Sent Items
+(`sendReconcile.ts`), never re-sent blind. Every Graph request asks for
+immutable ids: the message id is the dedupe key.
+
+Gmail pushes new mail. Microsoft inboxes are read by the platform job
+`outlook-inbox-sync` (every 2 min, production only), because its push needs a
+public address. `last_history_id` is then the time of the newest handled
+message; each read overlaps it by ten minutes and skips what
+`crm_webhook_events` (source `outlook`) already has. Exchange can give a reply a
+new conversation id, so its References decide the thread
+(`threadOfReferences`). Prove changes with `scripts/e2e/microsoft-mail.ts`.
 
 ## Meetings and calls: Google Calendar and Fathom
 

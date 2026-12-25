@@ -1,0 +1,86 @@
+---
+title: "Microsoft 365"
+description: "Register an app in Microsoft Entra so AgentSDR can send email from, and read, your team's Outlook mailboxes."
+icon: "mail"
+---
+
+AgentSDR sends and reads Outlook mail through one app that your Microsoft 365 admin registers in your own directory. Your reps never sign in to anything. You can connect it instead of [Google Workspace](/integrations/google-workspace), or beside it: each mailbox says which one it is on.
+
+<Info>
+**What you need**
+
+- Microsoft 365 work mailboxes (Exchange Online). Personal Outlook.com, Hotmail and Live addresses do not work.
+- Someone who can register an app in **Microsoft Entra** and create its secret.
+- Someone with the **Exchange Administrator** role, to choose which mailboxes the app may use.
+- An AgentSDR owner or admin, to save the credentials.
+- No public address: AgentSDR reads the mailboxes itself, so this works on a `localhost` install too.
+</Info>
+
+<Steps>
+  <Step title="Register the app">
+    Open the [Microsoft Entra admin center](https://entra.microsoft.com) → **App registrations** → **New registration**. Name it `AgentSDR`, keep **Accounts in this organizational directory only**, leave the redirect address empty and click **Register**.
+
+    On its **Overview** page copy the **Application (client) ID** and the **Directory (tenant) ID**.
+  </Step>
+  <Step title="Create a client secret">
+    Open **Certificates & secrets → New client secret**, choose when it expires and click **Add**. Copy the **Value** right away, not the Secret ID. Microsoft shows it only once.
+
+    <Warning>
+    This value is a password for every mailbox the app may use. Keep it out of email, chat and git. When it expires, sending and reading stop until you save a new one, so put the date in your calendar.
+    </Warning>
+  </Step>
+  <Step title="Allow the app to use chosen mailboxes">
+    The app needs to read mail, write drafts and send (`Mail.ReadWrite` and `Mail.Send`). Give it these in Exchange Online, for only the mailboxes AgentSDR should use.
+
+    In Entra, open **Enterprise applications → AgentSDR** and copy the **Object ID** there. The Object ID on the App registrations page is a different one and does not work here. Then, in PowerShell with the Exchange Online module, replace the IDs and address and run:
+
+    ```powershell
+    Connect-ExchangeOnline
+
+    # Mark each mailbox AgentSDR may use (repeat for each one)
+    Set-Mailbox -Identity rep@yourcompany.com -CustomAttribute1 "AgentSDR"
+
+    New-ServicePrincipal -AppId <Application ID> -ObjectId <Object ID> -DisplayName "AgentSDR"
+    New-ManagementScope -Name "AgentSDR mailboxes" -RecipientRestrictionFilter "CustomAttribute1 -eq 'AgentSDR'"
+    New-ManagementRoleAssignment -App <Object ID> -Role "Application Mail Full Access" -CustomResourceScope "AgentSDR mailboxes"
+
+    # InScope should say True
+    Test-ServicePrincipalAuthorization -Identity <Object ID> -Resource rep@yourcompany.com
+    ```
+
+    If you already use `CustomAttribute1` for something else, pick another of the fifteen custom attributes. Microsoft's reference is [RBAC for Applications](https://learn.microsoft.com/en-us/exchange/permissions-exo/application-rbac).
+
+    <Warning>
+    Do not also grant `Mail.ReadWrite` or `Mail.Send` under the app's **API permissions** in Entra. Those cover **every** mailbox in your company, and the two grants add up, so the limit above would no longer hold.
+    </Warning>
+  </Step>
+  <Step title="Save it in AgentSDR">
+    In **Settings → Email → Connection**, click **Connect** on the **Microsoft 365** card and paste the tenant ID, client ID and secret value. AgentSDR signs in to Microsoft before it saves, so a typo fails on the form.
+  </Step>
+  <Step title="Add a mailbox">
+    In **Settings → Email → Mailboxes**, click **Add mailbox**, choose **Microsoft 365** if both providers are connected, and enter the address the person signs in with. **Connect & test** opens the mailbox without sending anything. Then use **Send test email** in its **...** menu.
+
+    A new permission can take 30 minutes to 2 hours to work. Until then the test says the app may not open the mailbox.
+  </Step>
+</Steps>
+
+## How replies arrive
+
+AgentSDR reads each connected mailbox's Inbox every two minutes, so a reply can take a couple of minutes to show. There is nothing to set up for this. It starts from the moment you add the mailbox; older mail is not imported.
+
+Only the **Inbox** folder is read. A reply that Outlook files in Junk, or that a rule moves to another folder, is not picked up. One moved back to the Inbox much later is not picked up either, because reading continues from the time of the last message.
+
+## How sending works
+
+Each email is saved as a draft in the mailbox and then sent, so it appears in the person's **Sent Items**. If the connection drops halfway, AgentSDR looks for the email in Sent Items before it sends anything again.
+
+## Problems
+
+| What you see | What to do |
+| --- | --- |
+| **Microsoft rejected the client secret** | Paste the secret's **Value**, not its Secret ID. |
+| **The client secret has expired** | Create a new one in Entra and save it on the card. |
+| **The app may not open …** | Check step 3 with `Test-ServicePrincipalAuthorization`, and allow up to two hours. |
+| **Microsoft 365 has no mailbox for …** | Use the address the person signs in with, and check they have an Exchange Online licence. |
+
+Calendars are separate: meetings are read from [Google Calendar](/integrations/google-calendar) only.

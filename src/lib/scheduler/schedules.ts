@@ -19,6 +19,7 @@ export type PlatformJobName =
   | "linkedin-run-outreach"
   | "linkedin-run-search-queue"
   | "linkedin-replay-webhooks"
+  | "outlook-inbox-sync"
   | "crm-auto-follow-ups"
   | "crm-due-follow-up-drafts"
   | "crm-nothing-left"
@@ -64,6 +65,14 @@ export const PLATFORM_JOBS: readonly PlatformJob[] = [
     enabled: true,
     endpoint: "/api/linkedin/jobs/replay-webhooks",
     description: "Retry LinkedIn webhook deliveries that failed",
+  },
+  {
+    // Microsoft pushes new mail only to a public address, so it is read
+    // instead (src/lib/outreach/outlookInbox.ts). Gmail pushes.
+    name: "outlook-inbox-sync",
+    schedule: everyMinutes(2),
+    enabled: true,
+    description: "Read connected Microsoft 365 mailboxes: replies reach the inbox and the CRM",
   },
   {
     // Each run sends at most one follow-up per sending account; the

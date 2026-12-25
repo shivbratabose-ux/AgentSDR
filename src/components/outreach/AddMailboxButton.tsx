@@ -4,9 +4,10 @@ import { useState } from "react";
 import { RiAddLine } from "@remixicon/react";
 
 import * as Button from "@/components/alignui/button";
+import type { MailProvider } from "@/lib/outreach/mailProvider";
 import ConnectMailboxDialog from "./ConnectMailboxDialog";
 
-export default function AddMailboxButton() {
+export default function AddMailboxButton({ providers }: { providers: MailProvider[] }) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -15,7 +16,7 @@ export default function AddMailboxButton() {
         <Button.Icon as={RiAddLine} />
         Add mailbox
       </Button.Root>
-      {open && <ConnectMailboxDialog onClose={() => setOpen(false)} />}
+      {open && <ConnectMailboxDialog providers={providers} onClose={() => setOpen(false)} />}
     </>
   );
 }

@@ -1,22 +1,18 @@
 ---
 title: "Connect email"
-description: "Connect Google Workspace, add the mailboxes campaigns send from, and set each mailbox's signature and sending hours."
+description: "Connect Google Workspace or Microsoft 365, add the mailboxes campaigns send from, and set each mailbox's signature and sending hours."
 icon: "mail"
 ---
 
-Email in AgentSDR sends and reads Gmail through a Google Workspace service account. You connect that account once for your organization, then add the individual mailboxes (for example `rep@yourcompany.com`) that campaigns send from. All of it lives under **Settings → Email**, which has three tabs: **Mailboxes**, **Connection** and **Sending rules**.
+Email in AgentSDR sends and reads mail through Google Workspace, Microsoft 365, or both. You connect each one once for your organization, then add the individual mailboxes (for example `rep@yourcompany.com`) that campaigns send from. All of it lives under **Settings → Email**, which has three tabs: **Mailboxes**, **Connection** and **Sending rules**.
 
 <Info>
-Only Google Workspace mailboxes are supported today. Microsoft Outlook is listed on the **Connection** tab as "coming soon".
+Work mailboxes only: personal `@gmail.com` and Outlook.com addresses do not work.
 </Info>
 
 ## Connect Google Workspace
 
 Open **Settings → Email → Connection**. The **Google Workspace** card shows **Connected** or **Not connected**, and what it powers: email accounts, campaigns and reply sync.
-
-<Frame caption="The Connection tab. Connect on the Google Workspace card opens the setup dialog.">
-  <img src="/assets/screenshots/app/email-connection.png" alt="Settings, Email, Connection tab showing a Google Workspace card marked Not connected with a Connect button, and a Microsoft Outlook card marked Coming soon" />
-</Frame>
 
 <Steps>
   <Step title="Click Connect">
@@ -38,25 +34,30 @@ Open **Settings → Email → Connection**. The **Google Workspace** card shows 
 Without the **Gmail Pub/Sub topic**, sending works but replies are not picked up. Leave it empty only if you do not need reply detection, because reply detection is what stops a sequence when someone answers.
 </Warning>
 
-Once connected, the card shows **Edit**, **Disconnect** and when the credentials were last verified. Disconnect pauses everything that depends on Google: email pages show a **Connect Google Workspace** prompt, background sending stops, and nothing is read from env variables as a fallback. Owners and admins manage this; see [Organizations](/workspace/organizations).
+Once connected, the card shows **Edit**, **Disconnect** and when the credentials were last verified. Disconnect pauses that provider's mailboxes: they stop sending and reading, email pages show a Connect prompt if neither provider is connected, and nothing is read from env variables as a fallback. Owners and admins manage this; see [Organizations](/workspace/organizations).
+
+## Connect Microsoft 365
+
+On the same **Connection** tab, click **Connect** on the **Microsoft 365** card and paste the tenant ID, client ID and secret of an app your admin registers. Replies need no extra setup: AgentSDR reads the mailboxes every two minutes. The full walkthrough is in [Microsoft 365 setup](/integrations/microsoft-365).
 
 ## Add a mailbox
 
-The credentials above let AgentSDR act for your domain. A mailbox is one address on that domain.
+The credentials above let AgentSDR act for your company. A mailbox is one address on that domain.
 
 <Steps>
   <Step title="Open Mailboxes">
-    Go to **Settings → Email → Mailboxes** and click **Add mailbox**. Until Google is connected this page shows the Connect prompt instead.
+    Go to **Settings → Email → Mailboxes** and click **Add mailbox**. Until Google Workspace or Microsoft 365 is connected this page shows the Connect prompt instead.
   </Step>
   <Step title="Enter the address">
     The dialog is titled **Add a mailbox**.
 
-    - **Email address** (required): a Google Workspace address covered by your domain-wide delegation.
+    - **Google Workspace** or **Microsoft 365**: whose mailbox it is. Shown only when both are connected.
+    - **Email address** (required): an address your Google delegation or Microsoft app may use.
     - **Display name** (optional): the name recipients see beside the address.
     - **Signature** (optional): added to every send from this mailbox.
   </Step>
   <Step title="Connect and test">
-    Click **Connect & test**. AgentSDR calls Gmail as that address. If it works you see **Mailbox connected**. If not, **The connection test failed** shows Google's reason and you can click **Try again**.
+    Click **Connect & test**. AgentSDR opens that mailbox without sending anything. If it works you see **Mailbox connected**. If not, **The connection test failed** shows the reason and you can click **Try again**.
   </Step>
 </Steps>
 
@@ -115,5 +116,8 @@ Between sends, each mailbox also waits a random gap, 18 to 24 minutes by default
   </Card>
   <Card title="Google Workspace setup" icon="plug" href="/integrations/google-workspace">
     Step by step: Cloud project, service account, domain-wide delegation, and reply sync.
+  </Card>
+  <Card title="Microsoft 365 setup" icon="plug" href="/integrations/microsoft-365">
+    Step by step: Entra app, client secret, and which mailboxes it may use.
   </Card>
 </CardGroup>

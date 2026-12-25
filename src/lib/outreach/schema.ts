@@ -1,4 +1,5 @@
 import type { CampaignPriority } from "@/lib/campaigns/priority";
+import type { MailProvider } from "./mailProvider";
 import {
   pgTable,
   uuid,
@@ -56,11 +57,13 @@ export const mailboxes = pgTable("outreach_mailboxes", {
     .references(() => organizations.id),
   id: uuid("id").primaryKey().defaultRandom(),
   emailAddress: text("email_address").notNull().unique(),
+  /** Whose mailbox it is: sending and reading go through that provider (mail.ts). */
+  provider: text("provider").notNull().default("google").$type<MailProvider>(),
   displayName: text("display_name"),
   status: text("status").notNull().default("connecting").$type<MailboxStatus>(),
   lastError: text("last_error"),
   lastTestedAt: timestamp("last_tested_at", { withTimezone: true }),
-  /** Gmail History API cursor — set once the first successful sync/watch runs. */
+  /** Where the inbox was read up to: a Gmail History API cursor, or for Microsoft 365 the time its newest handled message arrived. */
   lastHistoryId: text("last_history_id"),
   dailySendLimit: integer("daily_send_limit").notNull().default(30),
   todayEmailsSent: integer("today_emails_sent").notNull().default(0),
@@ -72,7 +75,10 @@ export const mailboxes = pgTable("outreach_mailboxes", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
 },
-  (t) => [index("outreach_mailboxes_organization_idx").on(t.organizationId)],
+  (t) => [
+    index("outreach_mailboxes_organization_idx").on(t.organizationId),
+    check("outreach_mailboxes_provider_chk", sql`${t.provider} IN ('google', 'microsoft')`),
+  ],
 );
 
 export type SuppressionReason = "unsubscribed" | "bounced" | "manual" | "complaint";

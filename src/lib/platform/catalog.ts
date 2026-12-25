@@ -1,6 +1,6 @@
 /**
  * Platform integrations: the services AgentSDR itself runs on — Unipile for
- * LinkedIn and WhatsApp, Google Workspace for Gmail, Cloudflare R2 for call
+ * LinkedIn and WhatsApp, Google Workspace for Gmail, Microsoft 365 for Outlook, Cloudflare R2 for call
  * recordings, Langfuse for the AI's prompts and traces. Each is connected once per organization from the Connection
  * page of the channel it powers (PLATFORM_SETTINGS_HREF), and a feature works
  * only while its integration is connected. None of them is read from env.
@@ -16,7 +16,7 @@
 
 import { docsPageUrl } from "@/lib/support";
 
-export type PlatformKey = "unipile" | "google" | "r2" | "gologin" | "calcom" | "langfuse" | "elevenlabs";
+export type PlatformKey = "unipile" | "google" | "microsoft" | "r2" | "gologin" | "calcom" | "langfuse" | "elevenlabs";
 
 /** The decrypted credential object stored for each platform. */
 export type PlatformCredentials = {
@@ -37,6 +37,14 @@ export type PlatformCredentials = {
     privateKey: string;
     /** Pub/Sub topic Gmail publishes new-mail notifications to. Empty means replies are not picked up. */
     gmailWatchTopic: string;
+  };
+  microsoft: {
+    /** The Entra directory: its id, or one of its domains. */
+    tenantId: string;
+    /** The app registration's Application (client) ID. */
+    clientId: string;
+    /** The value of one of the app's client secrets. */
+    clientSecret: string;
   };
   r2: {
     accountId: string;
@@ -120,6 +128,16 @@ export type PlatformIntegration = {
 };
 
 const GMAIL_SCOPES = "https://www.googleapis.com/auth/gmail.send,https://www.googleapis.com/auth/gmail.readonly";
+
+/** Limits the Microsoft app to marked mailboxes (Exchange "RBAC for Applications"). The same commands are in docs/integrations/microsoft-365.mdx. */
+const EXCHANGE_COMMANDS = [
+  "Connect-ExchangeOnline",
+  'Set-Mailbox -Identity rep@yourcompany.com -CustomAttribute1 "AgentSDR"',
+  'New-ServicePrincipal -AppId <Application ID> -ObjectId <Object ID> -DisplayName "AgentSDR"',
+  `New-ManagementScope -Name "AgentSDR mailboxes" -RecipientRestrictionFilter "CustomAttribute1 -eq 'AgentSDR'"`,
+  'New-ManagementRoleAssignment -App <Object ID> -Role "Application Mail Full Access" -CustomResourceScope "AgentSDR mailboxes"',
+  "Test-ServicePrincipalAuthorization -Identity <Object ID> -Resource rep@yourcompany.com",
+].join("\n");
 
 export const PLATFORM_INTEGRATIONS: readonly PlatformIntegration[] = [
   {
@@ -230,6 +248,56 @@ export const PLATFORM_INTEGRATIONS: readonly PlatformIntegration[] = [
         return { clientEmail: key.client_email, privateKey: key.private_key };
       },
     },
+  },
+  {
+    key: "microsoft",
+    name: "Microsoft 365",
+    description: "Sends and reads Outlook mail through an app in your own Microsoft Entra directory. For work mailboxes, not personal Outlook.com ones.",
+    enables: ["Outlook email accounts", "Email campaigns and reply sync"],
+    websiteUrl: "https://www.microsoft.com/microsoft-365",
+    iconUrl: "/Integrations - Icon/microsoft.svg",
+    // No guideUrl: the published docs site has no page for it (ours is docs/integrations/microsoft-365.mdx), so the steps carry it all.
+    docsUrl: "https://learn.microsoft.com/en-us/exchange/permissions-exo/application-rbac",
+    setupSteps: [
+      "As a Microsoft 365 admin, open entra.microsoft.com → App registrations → New registration. Name it AgentSDR and leave the redirect address empty.",
+      "On its Overview page, copy the Application (client) ID and the Directory (tenant) ID.",
+      "Open Certificates & secrets → New client secret. Copy its Value right away; it is shown only once.",
+      "Open Enterprise applications → AgentSDR and copy the Object ID there. The one on the App registrations page is different and does not work.",
+      {
+        text: "In PowerShell with the Exchange Online module, as an Exchange admin, let the app read and send mail for only the mailboxes you mark. Fill in your address and the two IDs, and repeat the Set-Mailbox line for each mailbox:",
+        copy: EXCHANGE_COMMANDS,
+      },
+      "Do not also grant Mail permissions under the app's API permissions in Entra: those cover every mailbox in your company.",
+      "Save below, then add each mailbox under Email → Mailboxes. A new permission can take up to two hours to work.",
+    ],
+    fields: [
+      {
+        key: "tenantId",
+        label: "Directory (tenant) ID",
+        placeholder: "00000000-0000-0000-0000-000000000000",
+        help: "Entra admin center → App registrations → your app → Overview.",
+        inputType: "text",
+        required: true,
+        secret: false,
+      },
+      {
+        key: "clientId",
+        label: "Application (client) ID",
+        placeholder: "00000000-0000-0000-0000-000000000000",
+        help: "On the same Overview page, above the tenant ID.",
+        inputType: "text",
+        required: true,
+        secret: false,
+      },
+      {
+        key: "clientSecret",
+        label: "Client secret value",
+        help: "Your app → Certificates & secrets → New client secret. Copy the Value column, not the Secret ID. It expires on the date you chose there; save a new one here before then.",
+        inputType: "password",
+        required: true,
+        secret: true,
+      },
+    ],
   },
   {
     key: "r2",
@@ -425,6 +493,7 @@ export const OPENROUTER_ICON_URL = "/Integrations - Icon/openrouter.svg";
  */
 export const PLATFORM_SETTINGS_HREF: Record<PlatformKey, string> = {
   google: "/settings/email-connection",
+  microsoft: "/settings/email-connection",
   unipile: "/settings/linkedin-connection",
   r2: "/settings/whatsapp-connection",
   gologin: "/settings/whatsapp-connection",
@@ -436,6 +505,7 @@ export const PLATFORM_SETTINGS_HREF: Record<PlatformKey, string> = {
 /** Where that page sits in the Settings sidebar, for messages. */
 export const PLATFORM_SETTINGS_LABEL: Record<PlatformKey, string> = {
   google: "Settings → Email → Connection",
+  microsoft: "Settings → Email → Connection",
   unipile: "Settings → LinkedIn → Connection",
   r2: "Settings → WhatsApp → Integrations",
   gologin: "Settings → WhatsApp → Integrations",

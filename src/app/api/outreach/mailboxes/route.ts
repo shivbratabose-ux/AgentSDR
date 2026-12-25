@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { listMailboxes, connectMailbox } from "@/lib/outreach/mailboxes";
+import { isMailProvider } from "@/lib/outreach/mailProvider";
 import { withOrgContext, authContextErrorResponse } from "@/lib/auth/context";
 
 // GET /api/outreach/mailboxes — list connected mailboxes.
@@ -16,13 +17,13 @@ export async function GET(request: NextRequest) {
   }
 }
 
-// POST /api/outreach/mailboxes — connect a mailbox: { emailAddress, displayName?, signatureHtml? }
-// No password/OAuth — just names the address; we test whether our service
-// account's domain-wide delegation is authorized to impersonate it.
+// POST /api/outreach/mailboxes — connect a mailbox: { emailAddress, provider?, displayName?, signatureHtml? }
+// No password/OAuth — just names the address; we test whether the connected
+// provider ("google" or "microsoft") lets us use it.
 export async function POST(req: NextRequest) {
   try {
     return await withOrgContext(req, async () => {
-      let body: { emailAddress?: string; displayName?: string; signatureHtml?: string };
+      let body: { emailAddress?: string; provider?: unknown; displayName?: string; signatureHtml?: string };
       try {
         body = await req.json();
       } catch {
@@ -33,8 +34,13 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "emailAddress is required" }, { status: 400 });
       }
 
+      if (body.provider !== undefined && !isMailProvider(body.provider)) {
+        return NextResponse.json({ error: "provider must be google or microsoft" }, { status: 400 });
+      }
+
       const result = await connectMailbox({
         emailAddress: body.emailAddress,
+        provider: body.provider,
         displayName: body.displayName,
         signatureHtml: body.signatureHtml,
       });
