@@ -23,10 +23,14 @@ const { people } = await import("@/lib/leads/schema");
 const { runInOrganization } = await import("@/lib/tenancy/scope");
 const { ensureCrmDefaults } = await import("@/lib/crm/defaults");
 const { ingestInboundReply } = await import("@/lib/crm/conversations");
-const { regenerateDraft } = await import("@/lib/crm/drafts");
+const { generateFallbackDraft, regenerateDraft } = await import("@/lib/crm/drafts");
 const { runDueFollowUpDrafts } = await import("@/lib/crm/dueFollowUpDrafts");
+const { sendDraft } = await import("@/lib/crm/send");
+const { mailboxes } = await import("@/lib/outreach/schema");
+const { users } = await import("@/lib/auth/schema");
 const { scheduleFollowUpOn } = await import("@/lib/crm/operations");
 const { crmDrafts, crmRecords } = await import("@/lib/crm/schema");
+type CrmSendAdapter = import("@/lib/crm/send").CrmSendAdapter;
 type DraftCompletion = import("@/lib/crm/ai/draft").DraftCompletion;
 
 const token = crypto.randomUUID().slice(0, 8);
@@ -48,24 +52,41 @@ const writes: DraftCompletion = async (input) => {
 };
 const breaks: DraftCompletion = async () => { throw new Error("The AI is down"); };
 
-async function scheduledLead() {
+const MAILBOX = `sales-${token}@e2e.test`;
+const [rep] = await db.insert(users).values({ name: "Rep", email: `rep-${token}@e2e.test`, emailVerified: true }).returning();
+const wentOut: Array<Parameters<CrmSendAdapter>[0]> = [];
+const fakeSend: CrmSendAdapter = async (input) => {
+  wentOut.push(input);
+  return { provider: "gmail", providerMessageId: `p-${crypto.randomUUID()}`, providerThreadId: input.providerThreadId, rfcMessageId: `<${crypto.randomUUID()}@e2e.test>`, response: {} };
+};
+const send = (draft: { id: string; revision: number }) => sendDraft({
+  draftId: draft.id, revision: draft.revision, idempotencyKey: crypto.randomUUID(), requestId: crypto.randomUUID(),
+  sender: { kind: "person", userId: rep!.id, name: rep!.name, canReview: true },
+}, { send: fakeSend });
+
+/** `answered`: the lead's reply was already answered from the CRM, as most are. */
+async function scheduledLead(answered = false) {
   const suffix = crypto.randomUUID().slice(0, 8);
   const [lead] = await db.insert(people).values({ organizationId: org!.id, email: `lead-${suffix}@lead.test`, fullName: "Asha Menon", source: "follow-ups-e2e" }).returning();
   const { record } = await ingestInboundReply({
-    personId: lead!.id, channel: "email", accountRef: `sales-${token}@e2e.test`, providerThreadId: `thread-${suffix}`, idempotencyKey: `in-${suffix}`,
+    personId: lead!.id, channel: "email", accountRef: MAILBOX, providerThreadId: `thread-${suffix}`, idempotencyKey: `in-${suffix}`,
     providerMessageId: `pm-${suffix}`, subject: "Question", bodyText: "Not now, please ask again later.", sentAt: new Date(),
   });
+  if (answered) await send((await generateFallbackDraft(record.id, { complete: writes }))!);
   const at = new Date(Date.now() + 24 * HOUR);
   await scheduleFollowUpOn({ recordId: record.id, at, note: NOTE });
-  return { recordId: record.id, at, onTheDay: new Date(at.getTime() + HOUR) };
+  return { recordId: record.id, email: lead!.email!, at, onTheDay: new Date(at.getTime() + HOUR) };
 }
 const recordOf = async (id: string) => (await db.select().from(crmRecords).where(eq(crmRecords.id, id)))[0]!;
 const draftsOf = (id: string) => db.select().from(crmDrafts).where(eq(crmDrafts.crmRecordId, id)).orderBy(desc(crmDrafts.createdAt));
 const inOrgScope = <T>(fn: () => Promise<T>) => runInOrganization(org!.id, fn);
 
-await inOrgScope(ensureCrmDefaults);
+await inOrgScope(async () => {
+  await ensureCrmDefaults();
+  await db.insert(mailboxes).values({ organizationId: org!.id, emailAddress: MAILBOX, displayName: "Sales", status: "connected" });
+});
 
-const first = await inOrgScope(scheduledLead);
+const first = await inOrgScope(() => scheduledLead());
 await check("nothing is written before the day", async () => {
   const summary = await runDueFollowUpDrafts({ complete: writes });
   assert.equal(summary.drafted + summary.failed, 0);
@@ -102,8 +123,27 @@ await check("regenerating it keeps the note as the brief, with or without feedba
   }
 });
 
+await check("a lead already answered is followed up too, and the follow-up sends to them", async () => {
+  const lead = await inOrgScope(() => scheduledLead(true));
+  assert.equal(wentOut.length, 1);
+  assert.equal((await runDueFollowUpDrafts({ now: lead.onTheDay, complete: writes })).drafted, 1);
+  const draft = (await draftsOf(lead.recordId)).find((item) => item.status === "awaiting_review")!;
+  await inOrgScope(() => send(draft));
+  assert.equal(wentOut.length, 2);
+  assert.match(JSON.stringify(wentOut[1]), new RegExp(lead.email));
+  assert.equal(wentOut[1]!.providerThreadId, wentOut[0]!.providerThreadId, "in the same thread");
+  assert.equal((await draftsOf(lead.recordId)).filter((item) => item.status === "sent").length, 2);
+});
+
+await check("once the lead has moved on, regenerating no longer uses the old note", async () => {
+  const [draft] = await draftsOf(first.recordId);
+  await db.update(crmRecords).set({ contextVersion: draft!.expectedContextVersion + 1 }).where(eq(crmRecords.id, first.recordId));
+  await inOrgScope(() => regenerateDraft(draft!.id, { complete: writes }));
+  assert.doesNotMatch(prompts.at(-1)!, new RegExp(NOTE));
+});
+
 await check("when the AI fails, the lead stays a plain due follow-up and is not retried", async () => {
-  const lead = await inOrgScope(scheduledLead);
+  const lead = await inOrgScope(() => scheduledLead());
   const summary = await runDueFollowUpDrafts({ now: lead.onTheDay, complete: breaks });
   assert.equal(summary.failed, 1);
   const record = await recordOf(lead.recordId);

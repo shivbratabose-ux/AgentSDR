@@ -866,11 +866,17 @@ export async function removeDraftMeetingAction(input: { draftId: string; revisio
  * The scheduled follow-up a step-less draft was written for, so rewriting it
  * keeps the rep's note as the brief. Scheduling discards every open draft and
  * bumps the record's version, so a draft at that version is the day's.
+ * Once the record has moved on (a reply, a stage move) the note is out of date
+ * and the thread is the brief.
  */
 async function scheduledFollowUpOf(draft: CrmDraft): Promise<ScheduledFollowUpDraft | null> {
-  const [event] = await db.select().from(crmEvents)
+  const [event] = await db.select({ toData: crmEvents.toData, actorRef: crmEvents.actorRef, createdAt: crmEvents.createdAt })
+    .from(crmEvents)
+    .innerJoin(crmRecords, eq(crmRecords.id, crmEvents.crmRecordId))
     .where(and(
       inOrg(crmEvents),
+      inOrg(crmRecords),
+      eq(crmRecords.contextVersion, crmEvents.contextVersion),
       eq(crmEvents.crmRecordId, draft.crmRecordId),
       eq(crmEvents.eventType, FOLLOW_UP_EVENT),
       eq(crmEvents.contextVersion, draft.expectedContextVersion),
