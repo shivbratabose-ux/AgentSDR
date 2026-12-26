@@ -70,6 +70,9 @@ async function learn(draftId: string, sentByUserId: string | null): Promise<void
     details: { names: [row.fullName, row.firstName, row.lastName], companies: [row.companyName] },
   });
   if (!learned) return;
+  // The same template sent to many leads would otherwise crowd out everything else.
+  await db.delete(writingLearnedMessages)
+    .where(and(mine(userId), eq(writingLearnedMessages.channel, draft.channel), eq(writingLearnedMessages.body, learned.body)));
   await db.insert(writingLearnedMessages)
     .values({ organizationId: currentOrganizationId(), userId, draftId: draft.id, channel: draft.channel, ...learned })
     .onConflictDoNothing({ target: writingLearnedMessages.draftId });

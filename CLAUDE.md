@@ -640,8 +640,9 @@ throws: the message has already gone out. Rules for changes here:
 
 **Templates** (`templates.ts`, `templates.server.ts`, `writing_templates`):
 private to the author unless `shared`. Name and company fields are filled in in
-the editor (`TemplatePicker`), links by `sendDraft`; `prepareSend` refuses a
-message with a name or company field left in it. An editor whose messages skip
+the editor (`TemplatePicker`), links by `sendDraft`; `assertTemplateFieldsFilled`
+refuses a message with a name or company field left in it, before any meeting
+is booked. An editor whose messages skip
 `sendDraft` passes `linksFilledIn={false}`. Check both with
 `scripts/e2e/writing-learning.ts`.
 

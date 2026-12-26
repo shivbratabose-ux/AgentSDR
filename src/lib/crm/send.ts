@@ -27,12 +27,10 @@ import { appendCrmEvent } from "./events";
 import { isEmailDoNotContact, isPersonDoNotContact } from "./policies";
 import { CrmConfigurationValidationError } from "./categories";
 import { isSuppressed } from "@/lib/outreach/suppression";
-import { splitQuoted } from "@/lib/email/quoted";
 import { learnFromSentDraft } from "@/lib/writing/learning.server";
-import { templateFieldsIn } from "@/lib/writing/templates";
 import type { EmailAddress } from "@/lib/email/recipients";
 import type { CrmSender } from "./approvalRules";
-import { authorizeSendInTransaction, precheckSend } from "./approvals.server";
+import { assertTemplateFieldsFilled, authorizeSendInTransaction, precheckSend } from "./approvals.server";
 import { draftBody, draftRecipients } from "./draftEnvelope";
 import {
   CrmConflictError,
@@ -358,10 +356,7 @@ async function prepareSend(tx: CrmTransaction, input: {
   }
   let { text: draftText, html: draftHtml } = draftBody(draft);
   if (!draftText) throw new CrmConflictError("Draft has no sendable body");
-  // A template's field nobody filled in would reach the lead as "{{first_name}}".
-  // Only in our own words: the message quoted under a reply may contain anything.
-  const [unfilled] = templateFieldsIn(`${draft.channel === "email" ? draft.subject ?? "" : ""}\n${splitQuoted(draftText).main}`);
-  if (unfilled) throw new CrmConflictError(`The message still has {{${unfilled}}} in it; replace it and send again`);
+  assertTemplateFieldsFilled(draft);
   // Everything about who it goes to and what it says is known: may it go out?
   const approval = await authorizeSendInTransaction(tx, {
     draft, record, sender: input.sender, ccEmails: input.ccEmails, bccEmails: input.bccEmails,

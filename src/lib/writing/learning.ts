@@ -47,7 +47,20 @@ export function hasHiddenMark(text: string | null | undefined): boolean {
 
 const LEGAL_SUFFIX = /[\s,]+(?:pvt|private|ltd|limited|llp|llc|inc|corp|corporation|co|company|gmbh|plc|fze|fzco|fzc|dmcc)\.?$/i;
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
-const wholeWord = (text: string, flags: string) => new RegExp(`(?<![\\p{L}\\p{N}])${escape(text)}(?![\\p{L}\\p{N}])`, `${flags}u`);
+const wholeWord = (text: string) => new RegExp(`(?<![\\p{L}\\p{N}])${escape(text)}(?![\\p{L}\\p{N}])`, "giu");
+const GREETING = /(?:^|[\s,])(?:hi|hey|hello|dear|thanks|thank you|namaste)[\s,]+$/i;
+
+/**
+ * Replaces a single word of a name however it is capitalized, since imported
+ * names are often "ASHA" or "asha". All in lowercase it may be an ordinary
+ * word ("will"), so then only after a greeting. Scripts without case always match.
+ */
+function hideWord(text: string, word: string, mark: string): string {
+  return text.replace(wholeWord(word), (found, offset: number) => {
+    const ordinary = found === found.toLowerCase() && found !== found.toUpperCase();
+    return ordinary && !GREETING.test(text.slice(Math.max(0, offset - 20), offset)) ? found : mark;
+  });
+}
 
 function companyForms(company: string): string[] {
   const forms = [company];
@@ -70,16 +83,16 @@ export function hideDetails(text: string, details: HiddenDetails): string {
     .replace(/\b(?:[a-z0-9-]+\.)+(?:com|in|net|org|io|ai|co|app|dev|ae|eu|uk|de|biz|info)\b(?:\/[^\s<>"')\]]*)?/gi, MARK.link);
   const companies = details.companies.map((item) => item?.trim() ?? "").filter(Boolean);
   for (const form of companies.flatMap(companyForms).sort((a, b) => b.length - a.length)) {
-    out = out.replace(wholeWord(form, "gi"), MARK.company);
+    out = out.replace(wholeWord(form), MARK.company);
   }
-  // The first word alone ("Delmos") as people shorten it; case counts, since it may be an ordinary word.
+  // The first word alone ("Delmos"), as people shorten it.
   for (const first of companies.map((company) => company.split(/[\s,]+/)[0]!)) {
-    if (first.length >= 4) out = out.replace(wholeWord(first, "g"), MARK.company);
+    if (first.length >= 4) out = hideWord(out, first, MARK.company);
   }
   const names = details.names.map((item) => item?.trim() ?? "").filter((name) => name.length >= 2);
   const parts = names.flatMap((name) => [name, ...name.split(/\s+/).filter((part) => part.length >= 3)]);
   for (const name of [...new Set(parts)].sort((a, b) => b.length - a.length)) {
-    out = out.replace(wholeWord(name, "g"), MARK.name);
+    out = /\s/.test(name) ? out.replace(wholeWord(name), MARK.name) : hideWord(out, name, MARK.name);
   }
   return out
     .replace(/\d+(?:[.,:/-]\d+)*/g, MARK.number)

@@ -18,6 +18,14 @@ describe("hideDetails", () => {
   });
 });
 
+test("details are removed however the CRM stored their capitals", () => {
+  for (const [name, company] of [["ASHA MENON", "DELMOS AVIATION PVT. LTD"], ["asha menon", "delmos aviation pvt. ltd"], ["Asha Menon", "Delmos Aviation Pvt. Ltd"]]) {
+    const hidden = hideDetails("Hi Asha, Delmos is set. Tell Menon that DELMOS AVIATION is live. hi asha, thanks asha", { names: [name], companies: [company] });
+    expect(hidden).toBe("Hi ‹name›, ‹company› is set. Tell ‹name› that ‹company› is live. hi ‹name›, thanks ‹name›");
+  }
+  expect(hideDetails("Hello McDonald, I will call.", { names: ["WILL MCDONALD"], companies: [] })).toBe("Hello ‹name›, I will call.");
+});
+
 describe("learnedFrom", () => {
   const ai = "Hi Asha,\n\nI hope this email finds you well. We would be delighted to schedule a call at your convenience.";
   const mine = "Hi Asha,\n\nShall we talk on Tuesday? It takes ten minutes and I will bring the customs example.";

@@ -40,6 +40,7 @@ const { EMPTY_WRITING_PROFILE } = await import("@/lib/writing/style");
 type CrmSendAdapter = import("@/lib/crm/send").CrmSendAdapter;
 type CrmSender = import("@/lib/crm/approvalRules").CrmSender;
 type DraftCompletionInput = import("@/lib/crm/ai/draft").DraftCompletionInput;
+type CrmDraftMeetingAction = import("@/lib/crm/calendar").CrmDraftMeetingAction;
 type OrgContext = import("@/lib/auth/context").OrgContext;
 
 const token = crypto.randomUUID().slice(0, 8);
@@ -321,6 +322,27 @@ await runInOrganization(org!.id, async () => {
     const before = sends;
     await assert.rejects(() => sendDraft(input(draft, person(asker)), { send: fakeSend }), /still has \{\{first_name\}\}/);
     assert.equal(sends, before);
+  });
+
+  await check("a message with an unfilled field books no meeting and cannot be put up for approval", async () => {
+    const { recordId, conversationId } = await newLead(asker!.id);
+    const draft = await createManualDraft({ recordId, conversationId, subject: "Re: Question", bodyText: "Hi {{first_name}}, see you then.", editedByUserId: asker!.id });
+    const booking: CrmDraftMeetingAction = { action: "book", startAt: new Date(Date.now() + 86_400_000).toISOString(), endAt: null, timeZone: "UTC", attendeeEmail: null, fromBookingUid: null, status: "pending" };
+    await db.update(crmDrafts).set({ meetingAction: booking }).where(eq(crmDrafts.id, draft.id));
+    await assert.rejects(() => sendDraft(input(draft, person(asker)), { send: fakeSend }), /still has \{\{first_name\}\}/);
+    const [row] = await db.select().from(crmDrafts).where(eq(crmDrafts.id, draft.id));
+    assert.deepEqual(row!.meetingAction, booking, "the booking was never started");
+    await setApproval(true);
+    await assert.rejects(() => sendOrRequestApproval(input(draft, person(asker))), /still has \{\{first_name\}\}/);
+    await setApproval(false);
+  });
+
+  await clear();
+  await check("the same message sent to two leads is kept once", async () => {
+    await editAndSend(asker, asker!.id);
+    const second = await editAndSend(asker, asker!.id);
+    assert.equal(await total(), 1);
+    assert(await learned(second), "the newer one stays");
   });
 });
 

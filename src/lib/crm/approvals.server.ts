@@ -7,7 +7,9 @@ import { resolveValues } from "@/lib/channels/rules";
 import { channelSettings } from "@/lib/channels/schema";
 import { db } from "@/lib/db";
 import { companies, people } from "@/lib/leads/schema";
+import { splitQuoted } from "@/lib/email/quoted";
 import { inOrg } from "@/lib/tenancy/scope";
+import { templateFieldsIn } from "@/lib/writing/templates";
 import { routeActorRef } from "./api";
 import {
   approvalFingerprintText,
@@ -154,6 +156,16 @@ export async function authorizeSendInTransaction(tx: CrmTransaction, input: {
 }
 
 /**
+ * A template's field nobody filled in would reach the lead as "{{first_name}}".
+ * Only our own words count: the message quoted under a reply may say anything.
+ */
+export function assertTemplateFieldsFilled(draft: typeof crmDrafts.$inferSelect): void {
+  const subject = draft.channel === "email" ? draft.subject ?? "" : "";
+  const [unfilled] = templateFieldsIn(`${subject}\n${splitQuoted(draftBody(draft).text).main}`);
+  if (unfilled) throw new CrmConflictError(`The message still has {{${unfilled}}} in it; replace it and send again`);
+}
+
+/**
  * The same check before the send touches anything outside: a draft with a
  * meeting books it on Cal.com ahead of the transaction above. Records nothing.
  */
@@ -169,6 +181,7 @@ export async function precheckSend(input: {
     .where(and(inOrg(crmRecords), eq(crmDrafts.id, input.draftId))).limit(1);
   // Not sendable as asked: the send itself says why, before the calendar is touched.
   if (!scope?.draft.meetingAction || scope.draft.status !== "awaiting_review" || scope.draft.revision !== input.revision) return;
+  assertTemplateFieldsFilled(scope.draft);
   if (!(await approvalRequired())) return;
   const contentHash = hashContent(await currentContent(db, scope.draft, scope.record, input));
   const [approved] = await db.select({ id: crmDraftApprovals.id }).from(crmDraftApprovals)
@@ -232,6 +245,7 @@ export async function requestApproval(input: {
     if (await isPersonDoNotContact(tx, record.personId)) throw new CrmConflictError("This Person is globally marked Do Not Contact");
     const content = await currentContent(tx, draft, record, input);
     if (!content.bodyText) throw new CrmConflictError("Draft has no sendable body");
+    assertTemplateFieldsFilled(draft);
     const contentHash = hashContent(content);
     const close = input.close ?? null;
     const [waiting] = await tx.select().from(crmDraftApprovals)
