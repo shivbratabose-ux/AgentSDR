@@ -912,6 +912,8 @@ export async function createManualDraft(input: {
   subject?: string | null;
   bodyText: string;
   bodyHtml?: string | null;
+  /** The signed-in person who typed it; left out for an AI assistant or API key. */
+  editedByUserId?: string | null;
 }) {
   const bodyText = input.bodyText.trim();
   if (!bodyText) throw new Error("Draft body is required");
@@ -931,6 +933,7 @@ export async function createManualDraft(input: {
       subject: conversation.channel === "email" ? input.subject!.trim() : null,
       editedBodyText: bodyText,
       editedBodyHtml: input.bodyHtml?.trim() || null,
+      editedByUserId: input.editedByUserId ?? null,
       status: "awaiting_review",
     }).returning();
     if (!draft) throw new Error("Manual CRM draft insert did not return a row");

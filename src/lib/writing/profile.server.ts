@@ -32,10 +32,12 @@ export async function loadWritingProfile(userId: string | null | undefined, exec
   return row && !isEmptyWritingProfile(row) ? row : null;
 }
 
-/** Replaces the person's own profile. An empty one is removed. */
+/** Replaces the person's own profile. An empty one is removed, unless its row still says not to learn from them. */
 export async function saveWritingProfile(userId: string, profile: WritingProfile): Promise<WritingProfile> {
   if (isEmptyWritingProfile(profile)) {
-    await db.delete(writingProfiles).where(and(inOrg(writingProfiles), eq(writingProfiles.userId, userId)));
+    const own = and(inOrg(writingProfiles), eq(writingProfiles.userId, userId));
+    await db.delete(writingProfiles).where(and(own, eq(writingProfiles.learnFromSent, true)));
+    await db.update(writingProfiles).set({ ...EMPTY_WRITING_PROFILE, updatedAt: new Date() }).where(own);
     return EMPTY_WRITING_PROFILE;
   }
   await db.insert(writingProfiles)

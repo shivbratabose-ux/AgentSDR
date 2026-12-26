@@ -11,6 +11,7 @@ describe("writing prompts", () => {
     expect(promptVariableNames(WRITING_PROMPTS["writing/rewrite-system"].template)).toEqual(
       [...REWRITE_TOOLS.map((tool) => tool.key), "email", "linkedin", "whatsapp", "subject", "several", "count", "instructions"].sort(),
     );
+    expect(promptVariableNames(WRITING_PROMPTS["writing/learned"].template)).toEqual(["edited", "messages"]);
     expect(promptVariableNames(WRITING_PROMPTS["writing/rewrite-user"].template)).toEqual(["context_json"]);
     expect(promptVariableNames(WRITING_PROMPTS["writing/rewrite-tool"].template)).toEqual([]);
   });

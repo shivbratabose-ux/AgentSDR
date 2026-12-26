@@ -1043,6 +1043,12 @@ export const crmDrafts = pgTable(
     editedBodyText: text("edited_body_text"),
     editedBodyHtml: text("edited_body_html"),
     /**
+     * The signed-in person who wrote the current text; null while it is the
+     * AI's, or when an AI assistant or API key wrote it. Whose style a sent
+     * message teaches (src/lib/writing/learning.server.ts).
+     */
+    editedByUserId: uuid("edited_by_user_id"),
+    /**
      * Email only. The To when it is not the record's Person — the new point of
      * contact the thread handed us to (src/lib/crm/draftRecipients.ts); null
      * sends to the Person. `ccEmails` is who is copied (the Person, then).

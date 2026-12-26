@@ -14,6 +14,8 @@ import { fillPrompt } from "@/lib/prompts/template";
 import { codeTemplates, type PromptTemplates } from "@/lib/prompts/templates";
 import { resolveTemplates } from "@/lib/prompts/templates.server";
 import { inOrg } from "@/lib/tenancy/scope";
+import { hasHiddenMark, learnedVariables, type LearnedMessage } from "./learning";
+import { loadLearnedMessages } from "./learning.server";
 import { loadWritingProfile } from "./profile.server";
 import { parseWritingMode, WRITING_CHANNELS, writingStyleVariables, type WritingChannel, type WritingMode, type WritingProfile } from "./style";
 import { MAX_REWRITE_BRIEF, MAX_REWRITE_TEXT, REWRITE_OPTION_COUNT, REWRITE_TOOLS, rewriteProblem, type RewriteTool, type RewriteVersion } from "./tools";
@@ -31,7 +33,7 @@ const TIMEOUT_MS = 45_000;
 const outputTokens = (input: RewriteInput) => Math.min(24_000, 6_000 + input.options * Math.ceil(input.text.length / 2));
 const MAX_CONTEXT_TEXT = 6_000;
 
-const REWRITE_PROMPTS = ["writing/rewrite-system", "writing/rewrite-user", "writing/style"] as const;
+const REWRITE_PROMPTS = ["writing/rewrite-system", "writing/rewrite-user", "writing/style", "writing/learned"] as const;
 type RewriteTemplates = PromptTemplates<(typeof REWRITE_PROMPTS)[number]>;
 
 export type RewriteInput = {
@@ -47,6 +49,8 @@ export type RewriteInput = {
 
 export type RewriteBackground = {
   profile: WritingProfile | null;
+  /** Messages the person sent before, to learn from. */
+  learned: LearnedMessage[];
   /** The organization's draft instructions. */
   instructions: string | null;
   theirLatestMessage: string | null;
@@ -91,8 +95,8 @@ export function parseRewriteInput(raw: unknown): RewriteInput {
 const cut = (text: string) => (text.length > MAX_CONTEXT_TEXT ? `${text.slice(0, MAX_CONTEXT_TEXT)}…` : text);
 
 /** What the writer may lean on, all read here from the caller's organization, never taken from the request. */
-export async function loadRewriteBackground(input: Pick<RewriteInput, "recordId" | "tool">, userId: string): Promise<RewriteBackground> {
-  const background: RewriteBackground = { profile: null, instructions: null, theirLatestMessage: null, knowledge: [] };
+export async function loadRewriteBackground(input: Pick<RewriteInput, "recordId" | "tool" | "channel">, userId: string): Promise<RewriteBackground> {
+  const background: RewriteBackground = { profile: null, learned: [], instructions: null, theirLatestMessage: null, knowledge: [] };
   let pipelineId: string | undefined;
   if (input.recordId) {
     const [record] = await db.select({ pipelineId: crmRecords.pipelineId, latestInboundMessageId: crmRecords.latestInboundMessageId })
@@ -118,6 +122,7 @@ export async function loadRewriteBackground(input: Pick<RewriteInput, "recordId"
   }
   if (input.tool === "grammar") return background;
   background.profile = await loadWritingProfile(userId);
+  background.learned = await loadLearnedMessages(userId, input.channel);
   background.instructions = formatAiInstructions((await getCrmAiInstructions(pipelineId)).draftInstructions);
   return background;
 }
@@ -125,6 +130,7 @@ export async function loadRewriteBackground(input: Pick<RewriteInput, "recordId"
 export function buildRewritePrompt(input: RewriteInput, background: RewriteBackground, templates: RewriteTemplates = codeTemplates(REWRITE_PROMPTS)) {
   // Correcting mistakes must not restyle, so neither a mode nor the profile applies.
   const style = input.tool === "grammar" ? null : writingStyleVariables({ profile: background.profile, mode: input.mode }, input.channel);
+  const learned = input.tool === "grammar" ? null : learnedVariables(background.learned);
   const withSubject = input.channel === "email" && (input.subject !== null || input.tool === "draft");
   const system = fillPrompt(templates["writing/rewrite-system"], {
     ...Object.fromEntries(REWRITE_TOOLS.map(({ key }) => [key, key === input.tool])),
@@ -135,7 +141,11 @@ export function buildRewritePrompt(input: RewriteInput, background: RewriteBackg
     instructions: background.instructions,
   });
   return {
-    systemPrompt: style ? `${system}\n\n${fillPrompt(templates["writing/style"], style)}` : system,
+    systemPrompt: [
+      system,
+      ...(style ? [fillPrompt(templates["writing/style"], style)] : []),
+      ...(learned ? [fillPrompt(templates["writing/learned"], learned)] : []),
+    ].join("\n\n"),
     userPrompt: fillPrompt(templates["writing/rewrite-user"], {
       context_json: JSON.stringify({
         text: input.text,
@@ -181,6 +191,7 @@ export function readRewriteVersions(answer: string, input: RewriteInput, withSub
     // Links in the brief are the person's own, so a version may use them.
     const problem = rewriteProblem(input.tool, input.text, text, input.brief);
     if (problem) throw new Error(problem);
+    if (hasHiddenMark(text) && !hasHiddenMark(input.text)) throw new Error("a version contains a placeholder for a removed detail");
     if (withSubject && (typeof subject !== "string" || !subject.trim() || subject.length > 998)) throw new Error("a version has no subject");
     return {
       label: (typeof label === "string" && label.trim().slice(0, 60)) || "New version",
@@ -212,7 +223,7 @@ export async function rewriteText(
       trace: {
         name: "writing-rewrite",
         prompts: [...prompts, tool],
-        metadata: { tool: input.tool, mode: input.mode, channel: input.channel, options: input.options, crmRecordId: input.recordId, writingProfile: Boolean(background.profile) },
+        metadata: { tool: input.tool, mode: input.mode, channel: input.channel, options: input.options, crmRecordId: input.recordId, writingProfile: Boolean(background.profile), learnedMessages: background.learned.length },
       },
     });
     return readRewriteVersions(answer.text, input, withSubject);

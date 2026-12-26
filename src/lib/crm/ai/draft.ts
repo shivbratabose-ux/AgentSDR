@@ -11,6 +11,7 @@ import { crmChannelLabel } from "../channels";
 import type { DraftCalendar, DraftMeetingOutput } from "../calendar";
 import type { DraftReferral } from "../draftReferrals";
 import type { CrmChannel } from "../schema";
+import { hasHiddenMark, learnedVariables } from "@/lib/writing/learning";
 import { writingStyleVariables, type WritingStyle } from "@/lib/writing/style";
 import type {
   ClassificationCompanyProfile,
@@ -30,6 +31,7 @@ export const DRAFT_PROMPTS = [
   "crm/draft-channel-rules",
   "crm/draft-user",
   "writing/style",
+  "writing/learned",
 ] as const satisfies readonly PromptName[];
 export type DraftTemplates = PromptTemplates<(typeof DRAFT_PROMPTS)[number]>;
 const CODE_DRAFT_TEMPLATES = codeTemplates(DRAFT_PROMPTS);
@@ -515,12 +517,17 @@ export function buildDraftPrompt(input: DraftPromptInput, templates: DraftTempla
   }
 
   const style = writingStyleVariables(input.writing, input.channel);
+  const learned = learnedVariables(input.writing?.learned);
   const systemPrompt = fillPrompt(templates["crm/draft-system"], { instructions: input.instructions?.trim(), booking_link: Boolean(input.bookingLink), case_study_link: Boolean(input.caseStudyLink), calendar: Boolean(input.calendar), referrals: Boolean(input.referrals?.length) });
 
   return {
-    // A prompt of its own rather than a part of crm/draft-system: an
-    // organization that edited its copy of that one in Langfuse gets this too.
-    systemPrompt: style ? `${systemPrompt}\n\n${fillPrompt(templates["writing/style"], style)}` : systemPrompt,
+    // Prompts of their own rather than parts of crm/draft-system: an
+    // organization that edited its copy of that one in Langfuse gets these too.
+    systemPrompt: [
+      systemPrompt,
+      ...(style ? [fillPrompt(templates["writing/style"], style)] : []),
+      ...(learned ? [fillPrompt(templates["writing/learned"], learned)] : []),
+    ].join("\n\n"),
     userPrompt: fillPrompt(templates["crm/draft-user"], {
       revision: Boolean(revision),
       context_json: JSON.stringify(snapshot, null, 2),
@@ -667,11 +674,19 @@ export async function generateCrmDraft(
     throw new Error("CRM draft maxOutputTokens must be positive");
   }
 
+  const read = (text: string) => {
+    const output = validateDraftOutput(text, input.channel);
+    // A stand-in copied from a learned message ("Hi ‹name›") must never reach a lead.
+    if (hasHiddenMark(output.subject) || hasHiddenMark(output.bodyText) || hasHiddenMark(output.bodyHtml)) {
+      throw new Error("CRM draft contains a placeholder for a removed detail");
+    }
+    return output;
+  };
   const completion = await (dependencies.complete ?? completeDraftWithOpenRouter)({
     ...prompt,
     // Validated inside the completion so an off-schema call is retried
     // rather than failing the job; validated again below for the result.
-    accept: (text) => { validateDraftOutput(text, input.channel); },
+    accept: (text) => { read(text); },
     requestedModel: input.requestedModel,
     timeoutMs,
     maxOutputTokens,
@@ -689,6 +704,7 @@ export async function generateCrmDraft(
         revision: Boolean(input.revision),
         writingMode: input.writing?.mode ?? input.writing?.profile?.defaultMode ?? null,
         writingProfile: Boolean(input.writing?.profile),
+        learnedMessages: input.writing?.learned?.length ?? 0,
       },
     },
   });
@@ -701,7 +717,7 @@ export async function generateCrmDraft(
   const provider = cleanRequiredText(completion.provider, "CRM draft completion provider");
   const model = cleanRequiredText(completion.model, "CRM draft completion model");
 
-  const content = validateDraftOutput(completion.text, input.channel);
+  const content = read(completion.text);
   const request = sanitizeProviderMetadata(completion.request);
   if (!isPlainObject(request)) throw new Error("CRM draft provider request metadata must be an object");
   return {

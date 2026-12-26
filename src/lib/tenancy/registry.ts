@@ -78,6 +78,9 @@ export const SCOPED_TABLES: readonly ScopedTable[] = [
   snake("call_recordings"),
   // How each person writes (Settings → Writing style)
   snake("writing_profiles"),
+  // Saved messages, and sent messages kept to learn a person's style from
+  snake("writing_templates"),
+  snake("writing_learned_messages"),
   // Calling and WhatsApp
   snake("call_campaigns"),
   snake("call_sessions"),

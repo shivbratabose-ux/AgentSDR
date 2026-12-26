@@ -18,6 +18,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         subject: parseOptionalText(value.subject, "subject", 998),
         bodyText: parseRequiredText(value.bodyText, "bodyText", 100_000),
         bodyHtml: parseOptionalText(value.bodyHtml, "bodyHtml", 100_000),
+        editedByUserId: ctx.userId,
       });
       return Response.json({ draft }, { status: 201 });
     });

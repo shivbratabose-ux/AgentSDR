@@ -622,6 +622,29 @@ that loses, changes or adds a link, address or `{{token}}`; changed figures are
 only pointed out. A reply's subject is never rewritten (threading). Check:
 `scripts/e2e/writing-tools.ts`.
 
+**Learning from sent messages** (`src/lib/writing/learning.ts`,
+`learning.server.ts`; migration
+`scripts/create-writing-templates-and-learning.ts`). After a send is recorded,
+`learnFromSentDraft` keeps the message in `writing_learned_messages`. It never
+throws: the message has already gone out. Rules for changes here:
+
+- It teaches whoever wrote the text, `crm_drafts.edited_by_user_id`, which only
+  signed-in routes set (`editedByUserId` on `updateDraft` /
+  `createManualDraft`); MCP leaves it out. Never the reviewer who approved it.
+- `hideDetails` removes the customer's details BEFORE storing. What is stored
+  reaches other customers' prompts, so nothing may be kept unmasked. A draft or
+  rewrite containing one of its marks (`‹name›`) is refused.
+- It reaches the writer as its own prompt, `writing/learned`, after
+  `writing/style`; with nothing learned the prompt is unchanged. It is never
+  part of `loadWritingProfile`, which the settings form reads and saves.
+
+**Templates** (`templates.ts`, `templates.server.ts`, `writing_templates`):
+private to the author unless `shared`. Name and company fields are filled in in
+the editor (`TemplatePicker`), links by `sendDraft`; `prepareSend` refuses a
+message with a name or company field left in it. An editor whose messages skip
+`sendDraft` passes `linksFilledIn={false}`. Check both with
+`scripts/e2e/writing-learning.ts`.
+
 ## Inbox: what needs a reply, and conversation summaries
 
 The Master Inbox's "Needs reply" folder and its Overdue and High flags are

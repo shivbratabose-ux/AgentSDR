@@ -6,6 +6,7 @@ import * as Button from "@/components/alignui/button";
 import { Frame, FrameHeader, FramePanel } from "@/components/analytics/kit/Frame";
 import { fieldClass, Select, SelectOption } from "@/components/crm/CrmLayout";
 import { crmFetch, errorMessage } from "@/components/crm/crm-utils";
+import LearnedMessages from "@/components/settings/LearnedMessages";
 import { Callout, Field } from "@/components/settings/SettingsKit";
 import {
   EMPTY_WRITING_PROFILE, MAX_WRITING_EXAMPLE_LENGTH, MAX_WRITING_EXAMPLES, WRITING_FORMALITIES, WRITING_LENGTHS, WRITING_MODES, WRITING_TEXT_LIMITS,
@@ -110,6 +111,8 @@ export default function WritingStyleSettings() {
         <Button.Root type="button" variant="primary" mode="filled" size="small" disabled={!dirty || saving} onClick={() => void save(profile)}>{saving ? "Saving…" : "Save"}</Button.Root>
         {saved !== JSON.stringify(EMPTY_WRITING_PROFILE) && <Button.Root type="button" variant="neutral" mode="ghost" size="small" disabled={saving} onClick={() => change(EMPTY_WRITING_PROFILE)}>Clear all</Button.Root>}
       </div>
+
+      <LearnedMessages />
     </div>
   );
 }

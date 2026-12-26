@@ -42,6 +42,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           subject: body.subject,
           bodyText: body.text,
           bodyHtml: body.html,
+          editedByUserId: ctx.userId,
         });
       } else {
         const conversation = await findCrmConversationForInboxContact(contactId);
@@ -57,6 +58,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
           subject: body.subject,
           bodyText: body.text,
           bodyHtml: body.html,
+          editedByUserId: ctx.userId,
         });
       }
 

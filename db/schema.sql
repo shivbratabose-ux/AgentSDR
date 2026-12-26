@@ -1578,6 +1578,7 @@ CREATE TABLE public.crm_drafts (
     to_email text,
     cc_emails jsonb,
     meeting_action jsonb,
+    edited_by_user_id uuid,
     CONSTRAINT crm_drafts_channel_chk CHECK ((channel = ANY (ARRAY['email'::text, 'linkedin'::text, 'whatsapp'::text]))),
     CONSTRAINT crm_drafts_context_chk CHECK ((expected_context_version >= 0)),
     CONSTRAINT crm_drafts_linkedin_subject_chk CHECK (((channel <> 'linkedin'::text) OR (subject IS NULL))),
@@ -3443,6 +3444,24 @@ CREATE TABLE public.whatsapp_messages (
 );
 
 --
+-- Name: writing_learned_messages; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.writing_learned_messages (
+    organization_id uuid NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    draft_id uuid NOT NULL,
+    channel text NOT NULL,
+    kind text NOT NULL,
+    first_draft text,
+    body text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT writing_learned_messages_channel_chk CHECK ((channel = ANY (ARRAY['email'::text, 'linkedin'::text, 'whatsapp'::text]))),
+    CONSTRAINT writing_learned_messages_kind_chk CHECK ((kind = ANY (ARRAY['edited'::text, 'written'::text, 'approved'::text])))
+);
+
+--
 -- Name: writing_profiles; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3461,9 +3480,28 @@ CREATE TABLE public.writing_profiles (
     examples jsonb DEFAULT '[]'::jsonb NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    learn_from_sent boolean DEFAULT true NOT NULL,
     CONSTRAINT writing_profiles_default_mode_chk CHECK ((default_mode = ANY (ARRAY['executive'::text, 'professional'::text, 'conversational'::text, 'persuasive'::text, 'diplomatic'::text, 'brief'::text, 'thought_leadership'::text]))),
     CONSTRAINT writing_profiles_formality_chk CHECK ((formality = ANY (ARRAY['casual'::text, 'neutral'::text, 'formal'::text]))),
     CONSTRAINT writing_profiles_length_chk CHECK ((length = ANY (ARRAY['short'::text, 'medium'::text, 'long'::text])))
+);
+
+--
+-- Name: writing_templates; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.writing_templates (
+    organization_id uuid NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    created_by_user_id uuid,
+    shared boolean DEFAULT false NOT NULL,
+    name text NOT NULL,
+    channel text,
+    subject text,
+    body text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT writing_templates_channel_chk CHECK ((channel = ANY (ARRAY['email'::text, 'linkedin'::text, 'whatsapp'::text])))
 );
 
 --
@@ -4629,11 +4667,25 @@ ALTER TABLE ONLY public.whatsapp_messages
     ADD CONSTRAINT whatsapp_messages_pkey PRIMARY KEY (id);
 
 --
+-- Name: writing_learned_messages writing_learned_messages_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.writing_learned_messages
+    ADD CONSTRAINT writing_learned_messages_pkey PRIMARY KEY (id);
+
+--
 -- Name: writing_profiles writing_profiles_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.writing_profiles
     ADD CONSTRAINT writing_profiles_pkey PRIMARY KEY (id);
+
+--
+-- Name: writing_templates writing_templates_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.writing_templates
+    ADD CONSTRAINT writing_templates_pkey PRIMARY KEY (id);
 
 --
 -- Name: Campaign_organization_idx; Type: INDEX; Schema: public; Owner: -
@@ -6156,6 +6208,24 @@ CREATE INDEX whatsapp_messages_chat_sent_idx ON public.whatsapp_messages USING b
 CREATE UNIQUE INDEX whatsapp_messages_unipile_message_uq ON public.whatsapp_messages USING btree (unipile_message_id) WHERE (unipile_message_id IS NOT NULL);
 
 --
+-- Name: writing_learned_messages_draft_uq; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX writing_learned_messages_draft_uq ON public.writing_learned_messages USING btree (draft_id);
+
+--
+-- Name: writing_learned_messages_org_user_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX writing_learned_messages_org_user_idx ON public.writing_learned_messages USING btree (organization_id, user_id, created_at);
+
+--
+-- Name: writing_learned_messages_user_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX writing_learned_messages_user_idx ON public.writing_learned_messages USING btree (user_id);
+
+--
 -- Name: writing_profiles_org_user_uq; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -6166,6 +6236,18 @@ CREATE UNIQUE INDEX writing_profiles_org_user_uq ON public.writing_profiles USIN
 --
 
 CREATE INDEX writing_profiles_user_idx ON public.writing_profiles USING btree (user_id);
+
+--
+-- Name: writing_templates_org_name_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX writing_templates_org_name_idx ON public.writing_templates USING btree (organization_id, name);
+
+--
+-- Name: writing_templates_user_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX writing_templates_user_idx ON public.writing_templates USING btree (created_by_user_id);
 
 --
 -- Name: crm_categories crm_categories_protect_system_rows_trg; Type: TRIGGER; Schema: public; Owner: -
@@ -7946,6 +8028,27 @@ ALTER TABLE ONLY public.whatsapp_messages
     ADD CONSTRAINT whatsapp_messages_crm_message_fk FOREIGN KEY (crm_conversation_message_id) REFERENCES public.crm_conversation_messages(id) ON DELETE SET NULL;
 
 --
+-- Name: writing_learned_messages writing_learned_messages_draft_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.writing_learned_messages
+    ADD CONSTRAINT writing_learned_messages_draft_id_fkey FOREIGN KEY (draft_id) REFERENCES public.crm_drafts(id) ON DELETE CASCADE;
+
+--
+-- Name: writing_learned_messages writing_learned_messages_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.writing_learned_messages
+    ADD CONSTRAINT writing_learned_messages_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id);
+
+--
+-- Name: writing_learned_messages writing_learned_messages_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.writing_learned_messages
+    ADD CONSTRAINT writing_learned_messages_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+--
 -- Name: writing_profiles writing_profiles_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7958,6 +8061,20 @@ ALTER TABLE ONLY public.writing_profiles
 
 ALTER TABLE ONLY public.writing_profiles
     ADD CONSTRAINT writing_profiles_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+--
+-- Name: writing_templates writing_templates_created_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.writing_templates
+    ADD CONSTRAINT writing_templates_created_by_user_id_fkey FOREIGN KEY (created_by_user_id) REFERENCES public.users(id) ON DELETE SET NULL;
+
+--
+-- Name: writing_templates writing_templates_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.writing_templates
+    ADD CONSTRAINT writing_templates_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id);
 
 --
 -- PostgreSQL database dump complete

@@ -6,21 +6,24 @@ import * as Modal from "@/components/alignui/modal";
 import { subtleButtonClass } from "@/components/crm/CrmLayout";
 import type { WritingChannel } from "@/lib/writing/style";
 import { cn } from "@/utils/cn";
+import { TemplatePicker } from "./TemplatePicker";
 import { WritingPanel } from "./WritingPanel";
 
 const EDITOR_TOOLS = ["rewrite", "shorten", "expand", "grammar"] as const;
 
 /**
- * "Writing tools" beside a message editor, with Undo after a version was put
- * in. It only ever changes the text in the editor: saving, sending and
+ * "Templates" and "Writing tools" beside a message editor, with Undo after
+ * either put a text in. It only ever changes the text in the editor: saving, sending and
  * approval stay with the editor's own buttons.
  */
-export function WritingTools({ text, onApply, channel, recordId = null, note, disabled, className }: {
+export function WritingTools({ text, onApply, channel, recordId = null, note, linksFilledIn = true, disabled, className }: {
   text: string;
   onApply: (text: string) => void;
   channel: WritingChannel;
   recordId?: string | null;
   note?: string;
+  /** False where a message can go out as typed, without the CRM's send filling in {{booking_link}}. */
+  linksFilledIn?: boolean;
   disabled?: boolean;
   className?: string;
 }) {
@@ -33,6 +36,18 @@ export function WritingTools({ text, onApply, channel, recordId = null, note, di
     // editor with the person's text in it. (Not a check on `open`: the dialog
     // has already closed itself by the time the key gets here.)
     <div className="contents" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => { if (!event.currentTarget.contains(event.target as Node)) event.stopPropagation(); }}>
+      <TemplatePicker
+        channel={channel}
+        recordId={recordId}
+        linksFilledIn={linksFilledIn}
+        replaces={Boolean(text.trim())}
+        disabled={disabled}
+        className={className}
+        onInsert={(next) => {
+          setChange({ before: text, after: next });
+          onApply(next);
+        }}
+      />
       <button type="button" disabled={disabled || !text.trim()} className={cn(subtleButtonClass, "whitespace-nowrap", className)} onClick={() => setOpen(true)}>
         <RiQuillPenLine className="size-4" aria-hidden="true" />Writing tools
       </button>

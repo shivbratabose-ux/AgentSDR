@@ -1,6 +1,6 @@
 ---
 title: "Writing tools"
-description: "Set your writing style, pick a writing mode, and rewrite, shorten, expand or correct a message before you send it."
+description: "Set your writing style, pick a writing mode, rewrite or correct a message, reuse saved templates, and let the AI learn from what you send."
 icon: "pen-nib"
 ---
 
@@ -17,6 +17,22 @@ Open **Settings → Writing style** and describe how you write: tone, sentences,
 | Writing tools and Writing Studio | Always your own |
 
 Your organization's AI instructions come first where they differ from a personal style. WhatsApp messages use the style without the greeting and closing phrase.
+
+## Learning from your messages
+
+When you send a message from the CRM, AgentSDR keeps its wording so the next drafts sound more like you:
+
+- **You edited the draft**: the AI sees what it wrote and what you sent instead.
+- **You wrote it**: your own message is an example.
+- **You sent the draft as it was**: it counts as approved wording, and is used only when there are too few of the other two.
+
+Before a message is kept, the lead's name and company as saved in AgentSDR, email addresses, links, placeholders and all numbers are removed, and so is the customer's quoted message under an email reply. Anything else you typed stays, for example another person's name, so look through the list now and then.
+
+A message teaches the AI about the person who wrote it, not the reviewer who approved it. Automatic follow-ups, and text written by an AI assistant, teach nothing. Very short and very long messages are skipped.
+
+New drafts and the writing tools, except **Fix grammar**, use up to three of your recent messages from the same channel. They go to your AI provider with the rest of the request. The newest 40 are kept.
+
+**Settings → Writing style → Learn from my messages** shows everything that was kept. Remove one, choose **Forget all**, or switch learning off: nothing new is kept then, and nothing kept before is used. Only you can see this list.
 
 ## Writing modes
 
@@ -36,6 +52,21 @@ A version that drops or changes a link, an email address or a placeholder such a
 
 In the email inbox, a new version is plain text: bold, lists and highlights in your reply are not kept.
 
+## Templates
+
+A template is a message you use again. In **Writing Studio**, write the message and choose **Save as template**. Put fields where the lead's details belong:
+
+| Field | Becomes |
+| --- | --- |
+| `{{first_name}}`, `{{last_name}}`, `{{full_name}}`, `{{company_name}}` | The lead's own details, when you put the template in a message |
+| `{{booking_link}}`, `{{case_study_link}}` | The lead's own link, when the CRM sends the message |
+
+**Templates** sits beside **Writing tools** at every message box. Pick one, check the filled-in message and choose **Use this template**. If a detail is not known, you are asked for it first. **Undo** brings your text back. A message that still has a name or company field in it is not sent.
+
+In the WhatsApp inbox, and in LinkedIn chats with someone who is not in the CRM, messages go out exactly as typed, so a template with a link cannot be used there.
+
+Templates are yours alone unless you share them with the organization. Everyone can use a shared one; only its author, an owner or an admin can change or delete it.
+
 ## Writing Studio
 
-**Writing Studio** in the sidebar does the same for any text, and **Write from notes** turns rough notes into a message. It keeps nothing: copy the result where you need it.
+**Writing Studio** in the sidebar has the writing tools for any text, and **Write from notes** turns rough notes into a message. It sends nothing, and keeps only what you save as a template.

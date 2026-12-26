@@ -7,12 +7,13 @@ import { CrmCard, fieldClass, Select, SelectOption, secondaryButtonClass, subtle
 import { PageHeader } from "@/components/page/PageHeader";
 import type { WritingChannel } from "@/lib/writing/style";
 import { cn } from "@/utils/cn";
+import { TemplateLibrary } from "./TemplateLibrary";
 import { WritingPanel } from "./WritingPanel";
 
 const STUDIO_TOOLS = ["draft", "rewrite", "shorten", "expand", "grammar"] as const;
 type Content = { subject: string; text: string };
 
-/** Write, rewrite and compare a message that belongs to no lead yet. Nothing typed here is stored. */
+/** Write, rewrite and compare a message that belongs to no lead yet. Nothing typed here is stored unless it is saved as a template. */
 export function WritingStudio() {
   const [channel, setChannel] = useState<WritingChannel>("email");
   const [content, setContent] = useState<Content>({ subject: "", text: "" });
@@ -21,7 +22,7 @@ export function WritingStudio() {
     <>
       <PageHeader
         title="Writing Studio"
-        description="Turn notes into a message, or rewrite one and compare the versions. Nothing here is saved or sent: copy the text where you need it."
+        description="Turn notes into a message, or rewrite one and compare the versions. Nothing is sent from here: copy the text, or save it as a template to use again."
         actions={<Link href="/settings/writing" className={secondaryButtonClass}>My writing style</Link>}
       />
       <CrmCard className="mt-6 space-y-4 p-4 sm:p-5">
@@ -58,6 +59,15 @@ export function WritingStudio() {
           }}
         />
       </CrmCard>
+      <TemplateLibrary
+        current={{ channel, ...content }}
+        onUse={(template) => {
+          if (template.channel) setChannel(template.channel);
+          if (content.text.trim()) setPrevious(content);
+          setContent({ subject: template.subject ?? "", text: template.body });
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        }}
+      />
     </>
   );
 }

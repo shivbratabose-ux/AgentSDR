@@ -27,6 +27,9 @@ import { appendCrmEvent } from "./events";
 import { isEmailDoNotContact, isPersonDoNotContact } from "./policies";
 import { CrmConfigurationValidationError } from "./categories";
 import { isSuppressed } from "@/lib/outreach/suppression";
+import { splitQuoted } from "@/lib/email/quoted";
+import { learnFromSentDraft } from "@/lib/writing/learning.server";
+import { templateFieldsIn } from "@/lib/writing/templates";
 import type { EmailAddress } from "@/lib/email/recipients";
 import type { CrmSender } from "./approvalRules";
 import { authorizeSendInTransaction, precheckSend } from "./approvals.server";
@@ -355,6 +358,10 @@ async function prepareSend(tx: CrmTransaction, input: {
   }
   let { text: draftText, html: draftHtml } = draftBody(draft);
   if (!draftText) throw new CrmConflictError("Draft has no sendable body");
+  // A template's field nobody filled in would reach the lead as "{{first_name}}".
+  // Only in our own words: the message quoted under a reply may contain anything.
+  const [unfilled] = templateFieldsIn(`${draft.channel === "email" ? draft.subject ?? "" : ""}\n${splitQuoted(draftText).main}`);
+  if (unfilled) throw new CrmConflictError(`The message still has {{${unfilled}}} in it; replace it and send again`);
   // Everything about who it goes to and what it says is known: may it go out?
   const approval = await authorizeSendInTransaction(tx, {
     draft, record, sender: input.sender, ccEmails: input.ccEmails, bccEmails: input.bccEmails,
@@ -792,6 +799,7 @@ export async function sendDraft(input: {
     const result = await (dependencies.send ?? sendThroughCrmProvider)(prepared.request);
     const attempt = await finishSuccessfulSend(prepared, result, input.actorRef);
     if (meeting) await finishSentMeetingAction(prepared.draftId);
+    await learnFromSentDraft(prepared.draftId, input.sender.kind === "person" ? input.sender.userId : null);
     return attempt;
   } catch (error) {
     const definite = providerErrorIsDefinite(error);
@@ -821,7 +829,7 @@ export async function reconcileDeliveryUncertain(input: {
     }
     const request = scope.attempt.request as CrmSendAdapterInput | null;
     if (!request) throw new CrmConflictError("The uncertain send attempt has no persisted provider request");
-    return finishSuccessfulSend({
+    const settled = await finishSuccessfulSend({
       attemptId: scope.attempt.id,
       draftId: scope.draft.id,
       personId: scope.record.personId,
@@ -837,6 +845,8 @@ export async function reconcileDeliveryUncertain(input: {
         note,
       },
     }, input.actorRef, { note });
+    await learnFromSentDraft(scope.draft.id, null);
+    return settled;
   }
   return withCrmTransaction(async (tx) => {
     const [attempt] = await tx.select().from(crmSendAttempts)

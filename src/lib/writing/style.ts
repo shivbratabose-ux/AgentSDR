@@ -8,6 +8,8 @@
  * src/lib/prompts/writing.ts says so to the model).
  */
 
+import type { LearnedMessage } from "./learning";
+
 /** The modes of BRD 5.3. Their wording for the model is in src/lib/prompts/writing.ts. */
 export const WRITING_MODES = [
   { key: "executive", label: "Executive", hint: "Outcome first, few words, for a senior reader" },
@@ -69,7 +71,12 @@ export const WRITING_CHANNELS = ["email", "linkedin", "whatsapp"] as const;
 export type WritingChannel = (typeof WRITING_CHANNELS)[number];
 
 /** What a message is written with. `mode` wins over the profile's own default. */
-export type WritingStyle = { profile: WritingProfile | null; mode: WritingMode | null };
+export type WritingStyle = {
+  profile: WritingProfile | null;
+  mode: WritingMode | null;
+  /** Sent messages to learn from, a prompt of its own (writing/learned). */
+  learned?: readonly LearnedMessage[];
+};
 
 type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };
 

@@ -207,7 +207,7 @@ export function WhatsappComposer({
         </div>
       )}
       <div className="mb-1 flex justify-end">
-        <WritingTools text={value} onApply={onChange} channel="whatsapp" recordId={recordId} disabled={disabled || sending} className="h-7 px-2 text-label-xs" />
+        <WritingTools text={value} onApply={onChange} channel="whatsapp" recordId={recordId} linksFilledIn={false} disabled={disabled || sending} className="h-7 px-2 text-label-xs" />
       </div>
       <ChatComposer
         value={value}

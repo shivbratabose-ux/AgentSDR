@@ -1035,7 +1035,7 @@ export function MessagesLayout({
                     />
                   )}
                   <div className="flex justify-end">
-                    <WritingTools text={text} onApply={setText} channel="linkedin" recordId={recordId} disabled={sending} className="h-7 px-2 text-label-xs" />
+                    <WritingTools text={text} onApply={setText} channel="linkedin" recordId={recordId} linksFilledIn={Boolean(recordId)} disabled={sending} className="h-7 px-2 text-label-xs" />
                   </div>
                   <ChatComposer
                     value={text}

@@ -53,6 +53,7 @@ export async function POST(request: NextRequest) {
               recordId: conversation.recordId,
               conversationId: conversation.id,
               bodyText: text,
+              editedByUserId: ctx.userId,
             });
             const { attempt } = await sendOrRequestApproval({
               draftId: draft.id,

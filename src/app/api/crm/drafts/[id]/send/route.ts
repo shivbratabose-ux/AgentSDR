@@ -39,6 +39,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         subject: parseOptionalText(value.subject, "subject", 998),
         bodyText: parseRequiredText(value.bodyText ?? value.body, "bodyText", 100_000),
         bodyHtml: parseOptionalText(value.bodyHtml, "bodyHtml", 100_000),
+        editedByUserId: ctx.userId,
       }) : null;
       marks.saved = Date.now() - started;
       const { attempt, approval } = await sendOrRequestApproval({

@@ -1,6 +1,7 @@
 import { and, asc, count, desc, eq, inArray, isNull } from "drizzle-orm";
 import { messageParticipants } from "./participants";
 import { PERSON_RECIPIENTS, resolveDraftRecipients, type DraftRecipients } from "./draftRecipients";
+import { draftBody } from "./draftEnvelope";
 import { formatAiInstructions } from "./ai/instructions";
 import { db } from "@/lib/db";
 import { companies, people } from "@/lib/leads/schema";
@@ -47,6 +48,8 @@ import { assertCurrentCrmContext } from "./stateMachine";
 import { inOrg } from "@/lib/tenancy/scope";
 import { loadDraftCalendar, resolveMeetingOutput, type DraftCalendarContext } from "./calendar.server";
 import { loadPipelineSettingsInTransaction } from "./pipelineSettings";
+import { sameWords } from "@/lib/writing/learning";
+import { loadLearnedMessages } from "@/lib/writing/learning.server";
 import { loadWritingProfile } from "@/lib/writing/profile.server";
 import type { WritingMode } from "@/lib/writing/style";
 
@@ -185,7 +188,9 @@ async function loadDraftSubject(
   const sender = conversation ? await loadDraftSender(tx, conversation) : null;
   const now = await loadDraftNow();
   // The owner's style, whoever clicks: the lead should hear one voice.
-  const writingProfile = await loadWritingProfile(record.ownerUserId ?? writing.userId, tx);
+  const writerId = record.ownerUserId ?? writing.userId;
+  const writingProfile = await loadWritingProfile(writerId, tx);
+  const learned = conversation ? await loadLearnedMessages(writerId, conversation.channel, tx) : [];
   const meetingStartAt = await openMeetingStartAtInTransaction(tx, record.id);
   const meeting = meetingStartAt ? draftNow(meetingStartAt, now.timeZone) : null;
   // The record's pipeline, falling back to the default pipeline's (pipelineSettings.ts).
@@ -233,7 +238,7 @@ async function loadDraftSubject(
     },
     stageChange: stageMove,
     instructions: formatAiInstructions(settings?.draftInstructions),
-    writing: { profile: writingProfile, mode: writing.mode ?? null },
+    writing: { profile: writingProfile, mode: writing.mode ?? null, learned },
     bookingLink: Boolean(settings?.bookingUrl?.trim()),
     caseStudyLink: Boolean(settings?.caseStudyUrl?.trim()),
     sender,
@@ -454,6 +459,7 @@ async function finishGeneratedDraft(
       meetingAction: meeting?.ok ? meeting.action : null,
       editedBodyText: null,
       editedBodyHtml: null,
+      editedByUserId: null,
       status: "awaiting_review",
       provider: generated.provider,
       model: generated.model,
@@ -782,6 +788,8 @@ export async function updateDraft(input: {
   bodyText: string;
   bodyHtml?: string | null;
   actorRef?: string | null;
+  /** The signed-in person who typed it; left out for an AI assistant or API key. */
+  editedByUserId?: string | null;
 }): Promise<CrmDraft> {
   const bodyText = input.bodyText.trim();
   if (!bodyText) throw new Error("Draft body is required");
@@ -803,6 +811,8 @@ export async function updateDraft(input: {
       subject,
       editedBodyText: bodyText,
       editedBodyHtml: input.bodyHtml?.trim() || null,
+      // Saving the text as it stood (Send does) makes nobody its author.
+      editedByUserId: sameWords(draftBody(draft).text, bodyText) ? draft.editedByUserId : input.editedByUserId ?? null,
       revision: draft.revision + 1,
       updatedAt: new Date(),
     }).where(eq(crmDrafts.id, draft.id)).returning();

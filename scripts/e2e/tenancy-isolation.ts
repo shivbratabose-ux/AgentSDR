@@ -178,6 +178,7 @@ function walk(dir: string, out: string[] = []): string[] {
 /** Routes that refuse an empty body before looking at the id get a valid one, so the id is what is tested. */
 const WRITE_BODIES: [RegExp, unknown][] = [
   [/^\/api\/crm\/approvals\/\[id\]\/decision$/, { decision: "approve" }],
+  [/^\/api\/crm\/writing\/templates\/\[id\]$/, { name: "Isolation", body: "Isolation" }],
 ];
 
 /** Path segment → which of A's tables supplies a value for it. First matching prefix wins. */
@@ -185,6 +186,8 @@ const PARAM_TABLE: [RegExp, Record<string, string>][] = [
   [/^\/api\/crm\/records\//, { id: "crm_records" }],
   [/^\/api\/crm\/drafts\//, { id: "crm_drafts" }],
   [/^\/api\/crm\/approvals\//, { id: "crm_draft_approvals" }],
+  [/^\/api\/crm\/writing\/templates\//, { id: "writing_templates" }],
+  [/^\/api\/crm\/writing\/learned\//, { id: "writing_learned_messages" }],
   [/^\/api\/crm\/classifications\//, { id: "crm_classifications" }],
   [/^\/api\/crm\/sequences\//, { id: "crm_sequences" }],
   [/^\/api\/crm\/subcategories\//, { id: "crm_subcategories" }],
