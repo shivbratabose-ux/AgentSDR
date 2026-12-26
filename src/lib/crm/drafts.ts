@@ -11,6 +11,7 @@ import { draftNow, loadDraftNow, loadDraftSender } from "./draftSender";
 import { AUTO_REPLY_HOLD_MS, isAppliedClassificationStatus } from "./autoFollowUpRules";
 import { cancelOpenApprovalsInTransaction } from "./approvals.server";
 import { appendCrmEvent } from "./events";
+import { FOLLOW_UP_EVENT, followUpFromEventData } from "./followUpNote";
 import { retrieveKnowledge } from "./knowledge";
 import { isPersonDoNotContact } from "./policies";
 import {
@@ -36,6 +37,7 @@ import {
   crmConversations,
   crmDraftKnowledgeCitations,
   crmDrafts,
+  crmEvents,
   crmRecords,
   crmReferrals,
   crmSequenceRuns,
@@ -610,7 +612,12 @@ export const FALLBACK_STEP_INSTRUCTIONS = [
  * A follow-up that came due (dueFollowUpDrafts.ts): the draft's brief is the
  * rep's note, and it is only started while the record still waits for `dueAt`.
  */
-export type ScheduledFollowUpDraft = { note: string; dueAt: Date };
+export type ScheduledFollowUpDraft = {
+  note: string;
+  dueAt: Date;
+  /** Rewriting the draft already made for the day: the note again, without the claim. */
+  redraft?: boolean;
+};
 
 const FALLBACK_DRAFT_STATUSES = ["generating", "awaiting_review", "failed"] as const;
 
@@ -619,7 +626,8 @@ const FALLBACK_DRAFT_STATUSES = ["generating", "awaiting_review", "failed"] as c
  *
  * Mirrors loadDraftContext, minus everything that comes from a step: the draft
  * is written with a null sequence_step_run_id (the column has always allowed
- * it) and the prompt carries a synthesized position-1 reply step.
+ * it) and the prompt carries a synthesized position-1 step: a reply, or a
+ * follow-up when it is one a rep scheduled.
  */
 async function loadFallbackDraftContext(
   tx: CrmTransaction,
@@ -628,7 +636,7 @@ async function loadFallbackDraftContext(
   writing: DraftWritingRequest = {},
 ): Promise<PreparedDraft | null> {
   const record = await lockCrmRecord(tx, recordId);
-  if (scheduled) {
+  if (scheduled && !scheduled.redraft) {
     // The claim, under the record's lock: still waiting for that very time,
     // and nothing (open, failed or discarded) was ever drafted at this
     // version, so a second run, or a retry after a failure, finds nothing to do.
@@ -855,6 +863,25 @@ export async function removeDraftMeetingAction(input: { draftId: string; revisio
 }
 
 /**
+ * The scheduled follow-up a step-less draft was written for, so rewriting it
+ * keeps the rep's note as the brief. Scheduling discards every open draft and
+ * bumps the record's version, so a draft at that version is the day's.
+ */
+async function scheduledFollowUpOf(draft: CrmDraft): Promise<ScheduledFollowUpDraft | null> {
+  const [event] = await db.select().from(crmEvents)
+    .where(and(
+      inOrg(crmEvents),
+      eq(crmEvents.crmRecordId, draft.crmRecordId),
+      eq(crmEvents.eventType, FOLLOW_UP_EVENT),
+      eq(crmEvents.contextVersion, draft.expectedContextVersion),
+    ))
+    .orderBy(desc(crmEvents.createdAt))
+    .limit(1);
+  const followUp = event ? followUpFromEventData(event.toData, event) : null;
+  return followUp ? { note: followUp.note, dueAt: new Date(followUp.dueAt), redraft: true } : null;
+}
+
+/**
  * Rewrite a draft. `feedback` is what the reviewer wants changed; with it the
  * model also sees the draft it is replacing (edits included, since those show
  * the direction the reviewer was already taking). Without it the same prompt
@@ -881,7 +908,8 @@ export async function regenerateDraft(
   // A step-less draft the AI wrote is a no-sequence fallback and can be redrafted;
   // one a human typed (createManualDraft) has no prompt to regenerate from.
   if (!draft.provider) throw new CrmConflictError("One-off manual drafts cannot be regenerated");
-  const regenerated = await generateFallbackDraft(draft.crmRecordId, dependencies, revision, null, writing);
+  const scheduled = await scheduledFollowUpOf(draft);
+  const regenerated = await generateFallbackDraft(draft.crmRecordId, dependencies, revision, scheduled, writing);
   if (!regenerated) throw new CrmConflictError("This record can no longer be drafted for");
   return regenerated;
 }

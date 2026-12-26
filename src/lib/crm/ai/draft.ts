@@ -440,7 +440,9 @@ export function buildDraftPrompt(input: DraftPromptInput, templates: DraftTempla
     step.aiInstructions,
     "CRM draft sequence step AI instructions",
   );
-  if (step.position === 1 && step.stepType !== "reply") {
+  // A step without an id belongs to no sequence: the follow-up a rep scheduled
+  // ("Follow up later", dueFollowUpDrafts.ts) is a first step and a follow-up.
+  if (cleanOptionalText(step.id) && step.position === 1 && step.stepType !== "reply") {
     throw new Error("The first CRM sequence step must be a reply");
   }
   if (step.position > 1 && step.stepType !== "follow_up") {

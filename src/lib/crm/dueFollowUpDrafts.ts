@@ -21,6 +21,7 @@ import { and, eq, lte, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { isMigrationControlPaused } from "@/lib/migration/controls";
 import { inOrg, runInOrganization } from "@/lib/tenancy/scope";
+import type { DraftCompletion } from "./ai/draft";
 import { generateFallbackDraft } from "./drafts";
 import { FOLLOW_UP_EVENT, followUpFromEventData } from "./followUpNote";
 import { lockCrmRecord } from "./records";
@@ -55,7 +56,7 @@ async function putBackAsDueFollowUp(recordId: string, contextVersion: number, du
   });
 }
 
-async function runOrganization(summary: DueFollowUpDraftSummary, now: Date): Promise<void> {
+async function runOrganization(summary: DueFollowUpDraftSummary, now: Date, complete?: DraftCompletion): Promise<void> {
   const due = await db.select({
     recordId: crmRecords.id,
     contextVersion: crmRecords.contextVersion,
@@ -78,7 +79,7 @@ async function runOrganization(summary: DueFollowUpDraftSummary, now: Date): Pro
     }
     const dueAt = new Date(followUp.dueAt);
     try {
-      const draft = await generateFallbackDraft(row.recordId, {}, null, { note: followUp.note, dueAt });
+      const draft = await generateFallbackDraft(row.recordId, { complete }, null, { note: followUp.note, dueAt });
       if (draft) summary.drafted += 1;
       else {
         // Nothing to draft (no inbound message to answer, Do Not Contact) or
@@ -99,7 +100,7 @@ async function runOrganization(summary: DueFollowUpDraftSummary, now: Date): Pro
   }
 }
 
-export async function runDueFollowUpDrafts(options: { now?: Date } = {}): Promise<DueFollowUpDraftSummary> {
+export async function runDueFollowUpDrafts(options: { now?: Date; complete?: DraftCompletion } = {}): Promise<DueFollowUpDraftSummary> {
   const summary: DueFollowUpDraftSummary = { organizations: 0, drafted: 0, skipped: 0, failed: 0 };
   if (isMigrationControlPaused("crmFollowUpDrafts")) return summary;
   const now = options.now ?? new Date();
@@ -112,7 +113,7 @@ export async function runDueFollowUpDrafts(options: { now?: Date } = {}): Promis
   for (const { organizationId } of organizations) {
     summary.organizations += 1;
     try {
-      await runInOrganization(organizationId, () => runOrganization(summary, now));
+      await runInOrganization(organizationId, () => runOrganization(summary, now, options.complete));
     } catch (error) {
       console.error(`[crm/dueFollowUpDrafts] Organization ${organizationId} failed:`, error instanceof Error ? error.message : error);
     }

@@ -323,6 +323,24 @@ describe("CRM draft sender, time and sequence progress", () => {
   });
 });
 
+describe("CRM draft step order", () => {
+  test("a sequence's first step must be a reply", () => {
+    assert.throws(
+      () => buildDraftPrompt(fixture({ sequenceStep: { ...fixture().sequenceStep, id: "step-1", position: 1, stepType: "follow_up" } })),
+      /first CRM sequence step must be a reply/,
+    );
+  });
+
+  test("a follow-up a rep scheduled belongs to no sequence, so it may be the first step", () => {
+    const { snapshot } = buildDraftPrompt(fixture({
+      sequenceStep: { id: null, name: "Scheduled follow-up", position: 1, stepType: "follow_up", aiInstructions: "Send the January prices" },
+    }));
+    const step = snapshot.sequenceStep as Record<string, unknown>;
+    assert.equal(step.stepType, "follow_up");
+    assert.equal(step.aiInstructions, "Send the January prices");
+  });
+});
+
 describe("CRM draft on the person's other channel", () => {
   test("the snapshot says the message switches channel, and the prompt says how to open", () => {
     const prompt = buildDraftPrompt(fixture({
