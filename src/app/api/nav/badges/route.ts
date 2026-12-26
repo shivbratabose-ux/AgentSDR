@@ -39,7 +39,8 @@ export async function GET(request: Request) {
           AND d.crm_record_id IN (SELECT id FROM crm_records WHERE organization_id = ${org}))::int AS drafts,
         (SELECT count(*) FROM outreach_mailboxes WHERE organization_id = ${org} AND status = 'failed')::int
           + (SELECT count(*) FROM "LinkedInAccount" WHERE "organizationId" = ${org} AND status = 'DISCONNECTED')::int
-          + (SELECT count(*) FROM whatsapp_accounts WHERE organization_id = ${org} AND status <> 'connected')::int AS accounts`);
+          + (SELECT count(*) FROM whatsapp_accounts WHERE organization_id = ${org} AND status <> 'connected')::int AS accounts,
+        (SELECT count(*) FROM notifications WHERE organization_id = ${org} AND user_id = ${ctx.userId} AND read_at IS NULL)::int AS notifications`);
     const approvalsWaiting = canReview(ctx) ? await countWaitingApprovals() : 0;
     const n = (v: unknown) => Number(v ?? 0) || 0;
     const body: NavBadges = {
@@ -49,6 +50,7 @@ export async function GET(request: Request) {
       whatsappUnread: n(row?.whatsapp_unread),
       draftsAwaitingReview: n(row?.drafts),
       accountsNeedingAttention: n(row?.accounts),
+      notificationsUnread: n(row?.notifications),
     };
     return Response.json(body, { headers: { "Cache-Control": "no-store" } });
     });

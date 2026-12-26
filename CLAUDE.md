@@ -699,6 +699,29 @@ starts its route with `requireReviewerWhileApprovalOn(ctx, "...")`. A new one
 must too. Pausing stays open to everyone. Prove it with
 `scripts/e2e/crm-approvals.ts` on a disposable local database.
 
+## Notifications: the bell
+
+`src/lib/notifications/`: `rules.ts` (pure: kinds, wording, dedupe keys, the
+email), `store.server.ts` (every query filters by `user_id` as well as
+`inOrg`: a notice is one person's), `approvals.server.ts` (written as an
+approval happens), `sweep.server.ts` (the job `notifications`, every 5 min,
+`PAUSE_NOTIFICATIONS`). Migration `scripts/create-notifications.ts`. Rules for
+changes here:
+
+- A notice never disturbs what it is about: the approval hooks run after
+  commit and swallow their errors.
+- One notice per person and `dedupe_key`. The key holds the due time, so work
+  moved to a new time is announced again.
+- The job lists everything due, however old, because it also takes back unread
+  notices that are no longer true; only the last 7 days are announced. Overdue
+  replies and email run every third time.
+- Whose desk it is: `responsibleMembers` (`src/lib/crm/responsible.ts`), shared
+  with the Call requested alert. Never a second copy of that order.
+- `emailed_at` is set only after a real send. `noticeMailer` is null without
+  Resend, because `sendAuthEmail` then writes the message to the log.
+
+Check with `scripts/e2e/notifications.ts`.
+
 ## Email providers: Gmail and Microsoft 365
 
 A sending mailbox is on one provider (`outreach_mailboxes.provider`,

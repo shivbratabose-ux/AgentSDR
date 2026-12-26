@@ -23,7 +23,8 @@ export type MigrationControl =
   | "linkedinSearch"
   | "gridWorker"
   | "aiCalling"
-  | "meetingSync";
+  | "meetingSync"
+  | "notifications";
 
 const CONTROL_ENV: Record<MigrationControl, string> = {
   emailOutbound: "PAUSE_EMAIL_OUTBOUND",
@@ -40,6 +41,8 @@ const CONTROL_ENV: Record<MigrationControl, string> = {
   aiCalling: "PAUSE_AI_CALLING",
   /** Reading connected calendars into the CRM (src/lib/meetings/calendarSync.ts, job `meeting-sync`); "Sync now" still works. */
   meetingSync: "PAUSE_MEETING_SYNC",
+  /** Looking for due work to tell people about, and the emails (src/lib/notifications/sweep.server.ts); the bell still shows what is there. */
+  notifications: "PAUSE_NOTIFICATIONS",
 };
 
 const TRUE_VALUES = new Set(["1", "true", "yes", "on"]);

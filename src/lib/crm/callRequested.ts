@@ -16,6 +16,7 @@
 import { parsePhoneNumberFromString } from "libphonenumber-js";
 import { normalizePhone } from "@/lib/calls/phone";
 import { withoutQuotedHistory } from "./context";
+import { responsibleMembers } from "./responsible";
 
 export const CALL_REQUESTED_STAGE_KEY = "call_requested";
 export const CALL_REQUESTED_STAGE_NAME = "Call requested";
@@ -222,10 +223,6 @@ export function isCallAlertDue(lastAlertAt: Date | null, now: Date, windowMs = C
 export type CallAlertMember = { userId: string; email: string | null; role: string | null };
 export type CallAlertRecipients = { reason: "owner" | "pipeline_owner" | "admins" | "none"; emails: string[] };
 
-function hasRole(role: string | null, wanted: readonly string[]): boolean {
-  return (role ?? "").split(",").map((part) => part.trim().toLowerCase()).some((part) => wanted.includes(part));
-}
-
 /**
  * Who hears about it: the record's owner, else the pipeline's default owner,
  * else every owner and admin of the organization. Only members with an email
@@ -236,26 +233,16 @@ export function callAlertRecipients(input: {
   pipelineDefaultOwnerUserId: string | null;
   members: readonly CallAlertMember[];
 }): CallAlertRecipients {
-  const emailOf = (userId: string | null) => {
-    if (!userId) return null;
-    const email = input.members.find((member) => member.userId === userId)?.email?.trim();
-    return email || null;
-  };
-  const owner = emailOf(input.recordOwnerUserId);
-  if (owner) return { reason: "owner", emails: [owner] };
-  const pipelineOwner = emailOf(input.pipelineDefaultOwnerUserId);
-  if (pipelineOwner) return { reason: "pipeline_owner", emails: [pipelineOwner] };
-  const seen = new Set<string>();
-  const admins = input.members
-    .filter((member) => hasRole(member.role, ["owner", "admin"]))
-    .flatMap((member) => member.email?.trim() ? [member.email.trim()] : [])
-    .filter((email) => {
-      const key = email.toLowerCase();
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-  return admins.length ? { reason: "admins", emails: admins } : { reason: "none", emails: [] };
+  const reachable = input.members.filter((member) => member.email?.trim());
+  const { members, candidate } = responsibleMembers([input.recordOwnerUserId, input.pipelineDefaultOwnerUserId], reachable);
+  const byAddress = new Map<string, string>();
+  for (const member of members) {
+    const email = member.email!.trim();
+    if (!byAddress.has(email.toLowerCase())) byAddress.set(email.toLowerCase(), email);
+  }
+  const emails = [...byAddress.values()];
+  if (!emails.length) return { reason: "none", emails };
+  return { reason: candidate === null ? "admins" : candidate === 0 ? "owner" : "pipeline_owner", emails };
 }
 
 function escapeHtml(value: string): string {

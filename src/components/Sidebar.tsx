@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   RiAddLine,
   RiArrowDownSLine,
@@ -28,8 +28,10 @@ import * as Dropdown from "@/components/alignui/dropdown";
 import * as Tooltip from "@/components/alignui/tooltip";
 import { SETTINGS_HOME } from "@/components/settings/settingsNav";
 import { CommandPalette } from "@/components/nav/CommandPalette";
+import { NotificationBell } from "@/components/nav/NotificationBell";
+import { useNavBadges } from "@/components/nav/navBadges";
 import { ThemeToggleButton } from "@/components/theme/ThemeSwitch";
-import { activeHref, activeHrefFrom, isOpenedFromPage, NAV_FOOTER, NAV_SECTIONS, NAV_BADGES_CHANGED, type NavBadges, type NavEntry, type NavGroup, type NavLink } from "@/components/nav/navConfig";
+import { activeHref, activeHrefFrom, isOpenedFromPage, NAV_FOOTER, NAV_SECTIONS, type NavBadges, type NavEntry, type NavGroup, type NavLink } from "@/components/nav/navConfig";
 import { requestOpenView, useFunnelViewList } from "@/components/crm/funnelViewEvents";
 import { VIEW_ICONS } from "@/components/crm/viewIcons";
 import { viewIconKey } from "@/lib/crm/boardViews";
@@ -64,33 +66,6 @@ function writeStorage(key: string, value: unknown) {
   } catch {
     // Private mode or blocked storage: the sidebar still works, it just forgets.
   }
-}
-
-function useBadges(pathname: string): NavBadges | null {
-  const [badges, setBadges] = useState<NavBadges | null>(null);
-  const load = useCallback(() => {
-    if (document.visibilityState !== "visible") return;
-    // "Due today" is the person's own day: send where it ends.
-    const dayEnd = new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate() + 1);
-    fetch(`/api/nav/badges?dayEnd=${encodeURIComponent(dayEnd.toISOString())}`, { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((b: NavBadges | null) => { if (b) setBadges(b); })
-      .catch(() => {});
-  }, []);
-  useEffect(() => {
-    load();
-  }, [load, pathname]);
-  useEffect(() => {
-    const id = window.setInterval(load, 60_000);
-    document.addEventListener("visibilitychange", load);
-    window.addEventListener(NAV_BADGES_CHANGED, load);
-    return () => {
-      window.clearInterval(id);
-      document.removeEventListener("visibilitychange", load);
-      window.removeEventListener(NAV_BADGES_CHANGED, load);
-    };
-  }, [load]);
-  return badges;
 }
 
 function Badge({ link, badges, collapsed }: { link: NavLink; badges: NavBadges | null; collapsed?: boolean }) {
@@ -271,7 +246,7 @@ export default function Sidebar({ mobile = false, onClose }: { mobile?: boolean;
   const [section, setSection] = useState<{ pathname: string; href: string | undefined } | null>(null);
   if (!isOpenedFromPage(pathname) && section?.pathname !== pathname) setSection({ pathname, href: activeHref(pathname) });
   const current = activeHrefFrom(pathname, section?.href);
-  const badges = useBadges(pathname);
+  const badges = useNavBadges(pathname);
   const [storedCollapsed, setCollapsed] = useState(false);
   // The phone drawer is always the full sidebar.
   const collapsed = !mobile && storedCollapsed;
@@ -381,6 +356,8 @@ export default function Sidebar({ mobile = false, onClose }: { mobile?: boolean;
             </Link>
           )}
           <div className={cn("flex items-center", collapsed && "hidden")}>
+          {/* On a phone the bell is in the top bar (AppShell). */}
+          {!mobile && !collapsed && <NotificationBell side="bottom" align="start" />}
           <RailTip label="Light or dark">
             <span><ThemeToggleButton /></span>
           </RailTip>
@@ -412,6 +389,7 @@ export default function Sidebar({ mobile = false, onClose }: { mobile?: boolean;
                 <RiSideBarLine className="size-[18px] text-text-soft-400" />
               </button>
             </RailTip>
+            <NotificationBell side="right" align="start" className="h-9 w-full" />
           </div>
         )}
 

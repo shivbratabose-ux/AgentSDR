@@ -114,7 +114,8 @@
             "pages": [
               "workspace/organizations",
               "workspace/ai-provider",
-              "workspace/sending-rules"
+              "workspace/sending-rules",
+              "workspace/notifications"
             ]
           },
           {

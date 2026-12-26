@@ -60,6 +60,8 @@ export type NavBadges = {
   draftsAwaitingReview: number;
   /** Failing mailboxes + disconnected LinkedIn and WhatsApp accounts. */
   accountsNeedingAttention: number;
+  /** The signed-in person's unread notices, shown on the bell. */
+  notificationsUnread: number;
 };
 export type NavBadgeKey = keyof NavBadges;
 

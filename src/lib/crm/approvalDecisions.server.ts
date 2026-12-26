@@ -2,6 +2,7 @@ import "server-only";
 
 import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
+import { notifyApprovalDecided } from "@/lib/notifications/approvals.server";
 import type { ApprovalDecision, ApprovalDecisionResponse, CrmSender } from "./approvalRules";
 import { ApprovalRequiredError, recordDecision, requestApproval, type Reviewer } from "./approvals.server";
 import type { CrmCloseOutcome } from "./closeReasons";
@@ -106,5 +107,9 @@ export async function decideApproval(
       .where(and(draftInOrg(), eq(crmDrafts.id, draft.id))).limit(1);
     result.deliveryUnconfirmed = now?.status === "delivery_uncertain" || now?.status === "sending";
   }
+  await notifyApprovalDecided(
+    { id: approval.id, recordId: draft.crmRecordId, requestedByUserId: approval.requestedByUserId, decidedByUserId: input.reviewer.userId, decidedBy: input.reviewer.name, note: input.note },
+    result,
+  );
   return result;
 }

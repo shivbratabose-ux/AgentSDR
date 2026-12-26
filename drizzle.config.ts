@@ -144,6 +144,8 @@ const OWNED_TABLES = [
   "writing_profiles",
   "writing_templates",
   "writing_learned_messages",
+  "notifications",
+  "notification_preferences",
 ];
 
 export default {

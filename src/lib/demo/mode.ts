@@ -59,6 +59,7 @@ const READ_ONLY_POSTS: RegExp[] = [
 const SILENT_WRITES: RegExp[] = [
   /^\/api\/outreach\/inbox\/messages\/[^/]+\/opened$/,
   /^\/api\/whatsapp\/chats\/[^/]+\/read$/,
+  /^\/api\/notifications\/read$/,
 ];
 
 /**

@@ -81,6 +81,9 @@ export const SCOPED_TABLES: readonly ScopedTable[] = [
   // Saved messages, and sent messages kept to learn a person's style from
   snake("writing_templates"),
   snake("writing_learned_messages"),
+  // The bell: what each person was told, and what they want to be told
+  snake("notifications"),
+  snake("notification_preferences"),
   // Calling and WhatsApp
   snake("call_campaigns"),
   snake("call_sessions"),

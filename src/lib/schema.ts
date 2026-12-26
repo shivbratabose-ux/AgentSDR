@@ -37,6 +37,9 @@ export * from "./meetings/schema";
 // How each person writes: tone, greeting, examples (src/lib/writing/).
 export * from "./writing/schema";
 
+// What each person was told, and what they want to be told (src/lib/notifications/).
+export * from "./notifications/schema";
+
 // Better Auth: users, sessions, accounts, verifications, organizations,
 // members, invitations, teams, team_members.
 export * from "./auth/schema";

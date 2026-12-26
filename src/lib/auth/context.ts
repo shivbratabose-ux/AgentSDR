@@ -55,7 +55,8 @@ export function isAuthContextError(error: unknown): error is AuthContextError {
   return error instanceof AuthContextError;
 }
 
-function parseRoles(value: string): OrgRole[] {
+/** The roles in a `members.role` value ("admin,member"). */
+export function parseRoles(value: string): OrgRole[] {
   return value
     .split(",")
     .map((role) => role.trim())

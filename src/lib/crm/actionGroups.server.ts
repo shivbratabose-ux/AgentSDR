@@ -49,7 +49,7 @@ function followUpParkedAtSql(recordId: SQL): SQL {
 }
 
 /** True when `at` came after the record was parked, or the record is not parked. */
-function afterParkedSql(at: SQL, recordId: SQL): SQL {
+export function afterParkedSql(at: SQL, recordId: SQL): SQL {
   return sql`${at} > coalesce(${followUpParkedAtSql(recordId)}, '-infinity'::timestamptz)`;
 }
 

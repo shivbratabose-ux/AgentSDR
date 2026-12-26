@@ -24,6 +24,7 @@ export type PlatformJobName =
   | "crm-due-follow-up-drafts"
   | "crm-nothing-left"
   | "meeting-sync"
+  | "notifications"
   | "lead-scoring"
   | "lead-scoring-daily"
   | "history-prune";
@@ -102,6 +103,13 @@ export const PLATFORM_JOBS: readonly PlatformJob[] = [
     schedule: everyMinutes(5),
     enabled: true,
     description: "Read connected Google and Outlook calendars: meetings with leads reach the CRM",
+  },
+  {
+    // PAUSE_NOTIFICATIONS stops it (src/lib/notifications/sweep.server.ts).
+    name: "notifications",
+    schedule: everyMinutes(5),
+    enabled: true,
+    description: "Tell people about due tasks and follow-ups, overdue replies and approvals; email those who asked",
   },
   {
     // New and changed leads get their ICP score without "Rescore now"

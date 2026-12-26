@@ -14,6 +14,7 @@ import {
   RiListSettingsLine,
   RiLinkedinBoxLine,
   RiMailLine,
+  RiNotification3Line,
   RiPlugLine,
   RiPaletteLine,
   RiPriceTag3Line,
@@ -106,7 +107,10 @@ export const SETTINGS_NAV: { label: string; items: SettingsNavItem[] }[] = [
   },
   {
     label: "Preferences",
-    items: [{ href: "/settings/appearance", label: "Appearance", icon: RiPaletteLine }],
+    items: [
+      { href: "/settings/notifications", label: "Notifications", icon: RiNotification3Line },
+      { href: "/settings/appearance", label: "Appearance", icon: RiPaletteLine },
+    ],
   },
 ];
 

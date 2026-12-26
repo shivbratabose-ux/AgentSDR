@@ -12,6 +12,8 @@ import { runCrmAutoFollowUps } from "@/lib/crm/autoFollowUps";
 import { runDueFollowUpDrafts } from "@/lib/crm/dueFollowUpDrafts";
 import { closeFinishedQuietRecords } from "@/lib/crm/finishedClose";
 import { runMeetingSync } from "@/lib/meetings/calendarSync";
+import { pruneNotifications } from "@/lib/notifications/store.server";
+import { runNotifications } from "@/lib/notifications/sweep.server";
 import { rescoreAllLeads, scoreStaleLeads } from "@/lib/scoring/jobs.server";
 import { syncOutlookInboxes } from "@/lib/outreach/outlookInbox";
 import { pruneClaims } from "./claims";
@@ -78,6 +80,10 @@ export async function startPlatformJob(name: PlatformJobName): Promise<StartedJo
       const summary = await runMeetingSync();
       return { body: { ok: true, summary }, done: finished };
     }
+    case "notifications": {
+      const summary = await runNotifications();
+      return { body: { ok: true, summary }, done: finished };
+    }
     case "lead-scoring": {
       const summary = await scoreStaleLeads();
       return { body: { ok: true, summary }, done: finished };
@@ -91,7 +97,8 @@ export async function startPlatformJob(name: PlatformJobName): Promise<StartedJo
       // along with the LinkedIn daily reset, which is now per organization).
       await pruneJobHistory();
       const prunedClaims = await pruneClaims();
-      return { body: { ok: true, prunedClaims }, done: finished };
+      const prunedNotifications = await pruneNotifications();
+      return { body: { ok: true, prunedClaims, prunedNotifications }, done: finished };
     }
   }
 }

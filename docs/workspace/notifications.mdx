@@ -1,0 +1,29 @@
+---
+title: "Notifications"
+description: "The bell that tells each person what is due, overdue or waiting for them, and how to get it by email."
+icon: "bell"
+---
+
+The bell at the top of the sidebar (in the top bar on a phone) shows how many things you have not looked at yet. Select it for the list, and select an item to open the lead or page it is about.
+
+## What you are told about
+
+| Notification | When | Who gets it |
+| --- | --- | --- |
+| Task due | A task reaches its due time | Its assignee, else the lead's owner |
+| Follow-up due | A lead reaches the day someone chose with "Follow up later" | The lead's owner |
+| Reply overdue | An email has waited longer than the reply time in **Settings**, **Sending rules** | The lead's owner |
+| Approval waiting | Someone asks for a message to be approved | Everyone who can approve messages |
+| Decision on your message | A message you sent for approval is approved, rejected or sent back | The person who asked |
+
+A lead without an owner goes to the pipeline's default owner, or else to the organization's owners and admins. So does an overdue email from someone who is not a lead yet.
+
+Due tasks and follow-ups are checked every 5 minutes, and overdue replies every 15. Approvals are told at once. You are told about each thing once, and an unread notification disappears by itself when the work is done, moved or given to someone else. Work that became due more than 7 days ago is not announced; you still find it in Action required.
+
+## Choose what you get
+
+In **Settings**, **Notifications**, switch off the kinds you do not want. The choice is yours alone, for this organization.
+
+Switch on **Email me too** to get your unread notifications by email: everything new in one message, at most one an hour. This needs outgoing email to be set up for the installation (`RESEND_API_KEY` and `AUTH_EMAIL_FROM`, see [Configuration](/configuration)); until then the switch is unavailable.
+
+Notifications are kept for 90 days.

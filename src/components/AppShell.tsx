@@ -11,6 +11,7 @@ import Sidebar from "@/components/Sidebar";
 import { SessionGate } from "@/components/auth/SessionGate";
 import { BackupWarning } from "@/components/backups/BackupWarning";
 import { DemoBanner } from "@/components/demo/DemoProvider";
+import { NotificationBell } from "@/components/nav/NotificationBell";
 
 const CHROMELESS_ROUTES = [
   "/login",
@@ -65,6 +66,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         <Link href="/analytics" aria-label="AgentSDR home">
           <Logo className="text-text-strong-950" iconClassName="size-6" textClassName="text-[17px]" />
         </Link>
+        <div className="flex items-center gap-2">
+        <NotificationBell side="bottom" align="end" className="size-9" />
         <button
           type="button"
           onClick={() => setDrawerOpen(true)}
@@ -73,6 +76,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         >
           <RiMenuLine className="size-5" />
         </button>
+        </div>
       </header>
 
       <Dialog.Root open={drawerOpen} onOpenChange={setDrawerOpen}>

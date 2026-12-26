@@ -8,6 +8,7 @@ import { channelSettings } from "@/lib/channels/schema";
 import { db } from "@/lib/db";
 import { companies, people } from "@/lib/leads/schema";
 import { splitQuoted } from "@/lib/email/quoted";
+import { notifyApprovalDecided, notifyApprovalRequested } from "@/lib/notifications/approvals.server";
 import { inOrg } from "@/lib/tenancy/scope";
 import { templateFieldsIn } from "@/lib/writing/templates";
 import { routeActorRef } from "./api";
@@ -237,7 +238,7 @@ export async function requestApproval(input: {
   close?: { outcome: CrmCloseOutcome; reason: string } | null;
   requestedBy: { userId: string | null; name: string };
 }): Promise<ApprovalRow> {
-  return withCrmTransaction(async (tx) => {
+  const { approval, recordId } = await withCrmTransaction(async (tx) => {
     const { draft, record } = await lockDraft(tx, input.draftId);
     if (draft.status !== "awaiting_review") throw new CrmConflictError(`Cannot send a ${draft.status} draft`);
     if (draft.revision !== input.revision) throw new CrmConflictError("Draft revision is stale");
@@ -251,7 +252,7 @@ export async function requestApproval(input: {
     const [waiting] = await tx.select().from(crmDraftApprovals)
       .where(and(eq(crmDraftApprovals.draftId, draft.id), eq(crmDraftApprovals.status, "pending"))).limit(1).for("update");
     if (waiting && waiting.contentHash === contentHash && waiting.close?.outcome === close?.outcome && waiting.close?.reason === close?.reason) {
-      return waiting;
+      return { approval: waiting, recordId: record.id };
     }
     await cancelOpenApprovalsInTransaction(tx, { draftId: draft.id });
     const [row] = await tx.insert(crmDraftApprovals).values({
@@ -259,8 +260,10 @@ export async function requestApproval(input: {
       requestedByUserId: input.requestedBy.userId, requestedByName: input.requestedBy.name,
     }).returning();
     await logApproval(tx, record, row!, "approval.requested", input.requestedBy.name);
-    return row!;
+    return { approval: row!, recordId: record.id };
   });
+  await notifyApprovalRequested({ id: approval.id, recordId, requestedBy: approval.requestedByName });
+  return approval;
 }
 
 export type Reviewer = { userId: string; name: string };
@@ -297,7 +300,7 @@ export async function recordDecision(input: {
     if (!content || hashContent(content) !== approval.contentHash) {
       await cancelOpenApprovalsInTransaction(tx, { draftId: draft.id });
       await logApproval(tx, record, { ...approval, status: "cancelled" }, "approval.cancelled", input.reviewer.name);
-      return null;
+      return { outdated: approval, recordId: record.id };
     }
     const now = new Date();
     const [decided] = await tx.update(crmDraftApprovals).set({
@@ -308,7 +311,14 @@ export async function recordDecision(input: {
     return { approval: decided!, draft };
   });
   // Thrown out here so the cancellation above is kept.
-  if (!outcome) throw new CrmConflictError("The message, its recipient or the conversation changed after this was requested, so it has to be requested again");
+  if (outcome.outdated) {
+    const { outdated, recordId } = outcome;
+    await notifyApprovalDecided(
+      { id: outdated.id, recordId, requestedByUserId: outdated.requestedByUserId, decidedByUserId: input.reviewer.userId, decidedBy: input.reviewer.name, note: null },
+      { decision: "outdated", sent: false, deliveryUnconfirmed: false, rewritten: false, problem: null },
+    );
+    throw new CrmConflictError("The message, its recipient or the conversation changed after this was requested, so it has to be requested again");
+  }
   return outcome;
 }
 
@@ -319,6 +329,15 @@ const stillWaiting = and(
   eq(crmDrafts.revision, crmDraftApprovals.revision),
   eq(crmDrafts.expectedContextVersion, crmRecords.contextVersion),
 );
+
+/** Every request waiting now, for the notifications job. */
+export async function waitingRequests(): Promise<{ id: string; recordId: string; requestedBy: string; createdAt: Date }[]> {
+  return db.select({ id: crmDraftApprovals.id, recordId: crmRecords.id, requestedBy: crmDraftApprovals.requestedByName, createdAt: crmDraftApprovals.createdAt })
+    .from(crmDraftApprovals)
+    .innerJoin(crmDrafts, eq(crmDrafts.id, crmDraftApprovals.draftId))
+    .innerJoin(crmRecords, eq(crmRecords.id, crmDrafts.crmRecordId))
+    .where(and(inOrg(crmRecords), stillWaiting));
+}
 
 export async function countWaitingApprovals(): Promise<number> {
   const [row] = await db.select({ count: sql<number>`count(*)::int` }).from(crmDraftApprovals)
