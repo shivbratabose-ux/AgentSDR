@@ -31,7 +31,7 @@ const { createRecordTask, updateRecordTask } = await import("@/lib/crm/tasks");
 const { decideApproval, sendOrRequestApproval } = await import("@/lib/crm/approvalDecisions.server");
 const { crmRecords, crmRecordTasks } = await import("@/lib/crm/schema");
 const { inboxContacts, inboxMessages } = await import("@/lib/inbox/schema");
-const { notifications } = await import("@/lib/notifications/schema");
+const { notificationPreferences, notifications } = await import("@/lib/notifications/schema");
 const store = await import("@/lib/notifications/store.server");
 const { emailNotices, noticeMailer, sweepOrganization } = await import("@/lib/notifications/sweep.server");
 type CrmSendAdapter = import("@/lib/crm/send").CrmSendAdapter;
@@ -125,6 +125,25 @@ await runInOrganization(org!.id, async () => {
     assert.deepEqual(swept, { added: 2, takenBack: 3 });
     assert.equal((await unread(rep)).length, 1);
     assert.equal((await unread(colleague)).length, 1);
+  });
+
+  await clear();
+  await check("work that becomes due again is announced again: a task reopened, or handed back", async () => {
+    await db.delete(crmRecordTasks);
+    const { recordId } = await newLead(rep!.id);
+    const reopened = await task(recordId, ago(1));
+    const handedBack = await task(recordId, ago(1));
+    await sweepOrganization();
+    await updateRecordTask(reopened.id, { status: "done" });
+    await updateRecordTask(handedBack.id, { assigneeUserId: colleague!.id });
+    await sweepOrganization();
+    assert.equal((await unread(rep)).length, 0);
+    await updateRecordTask(reopened.id, { status: "open" });
+    await updateRecordTask(handedBack.id, { assigneeUserId: rep!.id });
+    await sweepOrganization();
+    assert.equal((await unread(rep)).length, 2);
+    await store.markRead(rep!.id, null);
+    assert.equal((await sweepOrganization()).added, 0, "one that was read stays read while the work is still due");
   });
 
   await clear();
@@ -302,6 +321,8 @@ await runInOrganization(org!.id, async () => {
     assert.equal(sent[1]!.subject, "Task due: Call them");
     await emailNotices(mailer, new Date(Date.now() + 4 * HOUR));
     assert.equal(sent.length, 2);
+    // The clock was moved ahead above; put it back for the next check.
+    await db.update(notificationPreferences).set({ lastEmailedAt: null }).where(eq(notificationPreferences.organizationId, org!.id));
   });
 
   await clear();

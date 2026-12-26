@@ -713,7 +713,8 @@ changes here:
 - One notice per person and `dedupe_key`. The key holds the due time, so work
   moved to a new time is announced again.
 - The job lists everything due, however old, because it also takes back unread
-  notices that are no longer true; only the last 7 days are announced. Overdue
+  notices that are no longer true (deleted, so work due again is announced
+  again); only the last 7 days are announced. Overdue
   replies and email run every third time.
 - Whose desk it is: `responsibleMembers` (`src/lib/crm/responsible.ts`), shared
   with the Call requested alert. Never a second copy of that order.

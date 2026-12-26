@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS notification_preferences (
   user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   off_kinds jsonb NOT NULL DEFAULT '[]'::jsonb,
   email boolean NOT NULL DEFAULT false,
+  last_emailed_at timestamptz,
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE UNIQUE INDEX IF NOT EXISTS notification_preferences_org_user_uq

@@ -18,7 +18,7 @@ export const notifications = pgTable(
     /** A path in the app. */
     href: text("href").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    /** Read by the person, or no longer true (the task was done, the email answered). */
+    /** Read by the person, or an approval that has been decided. Other notices that stop being true are deleted. */
     readAt: timestamp("read_at", { withTimezone: true }),
     emailedAt: timestamp("emailed_at", { withTimezone: true }),
   },
@@ -39,6 +39,8 @@ export const notificationPreferences = pgTable(
     userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
     offKinds: jsonb("off_kinds").notNull().default([]).$type<NotificationKind[]>(),
     email: boolean("email").notNull().default(false),
+    /** Emails go out at most once an hour (EMAIL_GAP_MINUTES). */
+    lastEmailedAt: timestamp("last_emailed_at", { withTimezone: true }),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [

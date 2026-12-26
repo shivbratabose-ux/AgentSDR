@@ -37,12 +37,13 @@ export async function markRead(userId: string, ids: string[] | null): Promise<vo
 }
 
 export async function loadSettings(userId: string): Promise<NotificationSettings> {
-  return (await loadAllSettings()).get(userId) ?? { off: [], email: false };
+  const settings = (await loadAllSettings()).get(userId);
+  return { off: settings?.off ?? [], email: settings?.email ?? false };
 }
 
-export async function loadAllSettings(): Promise<Map<string, NotificationSettings>> {
+export async function loadAllSettings(): Promise<Map<string, NotificationSettings & { lastEmailedAt: Date | null }>> {
   const rows = await db.select().from(notificationPreferences).where(inOrg(notificationPreferences));
-  return new Map(rows.map((row) => [row.userId, { off: row.offKinds, email: row.email }]));
+  return new Map(rows.map((row) => [row.userId, { off: row.offKinds, email: row.email, lastEmailedAt: row.lastEmailedAt }]));
 }
 
 export async function saveSettings(userId: string, settings: NotificationSettings): Promise<void> {

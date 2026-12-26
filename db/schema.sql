@@ -2843,6 +2843,7 @@ CREATE TABLE public.notification_preferences (
     user_id uuid NOT NULL,
     off_kinds jsonb DEFAULT '[]'::jsonb NOT NULL,
     email boolean DEFAULT false NOT NULL,
+    last_emailed_at timestamp with time zone,
     updated_at timestamp with time zone DEFAULT now() NOT NULL
 );
 

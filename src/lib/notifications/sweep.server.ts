@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, notExists, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, lte, ne, notExists, sql } from "drizzle-orm";
 import { listOrgMembers } from "@/lib/auth/members";
 import { sendAuthEmail, type AuthEmail } from "@/lib/auth/email";
 import { organizations } from "@/lib/auth/schema";
@@ -25,7 +25,7 @@ import {
   followUpDueNotice, notificationEmail, replyOverdueNotice, taskDueNotice,
   type NewNotice, type NotificationKind,
 } from "./rules";
-import { notifications } from "./schema";
+import { notificationPreferences, notifications } from "./schema";
 import { addNotices, loadAllSettings } from "./store.server";
 
 /**
@@ -138,13 +138,22 @@ async function approvalsWaiting(): Promise<DueNotice[]> {
   return (await waitingNotices(requests)).map((item) => ({ ...item, since: since.get(item.dedupeKey)! }));
 }
 
-/** Unread notices of these kinds that are not due any more: the work was done, moved, or given to someone else. */
-async function takeBack(kinds: readonly NotificationKind[], due: readonly DueNotice[]): Promise<number> {
-  const current = new Set(due.map((item) => `${item.userId} ${item.dedupeKey}`));
-  const unread = await db.select({ id: notifications.id, userId: notifications.userId, dedupeKey: notifications.dedupeKey }).from(notifications)
+type Unread = { id: string; userId: string; dedupeKey: string };
+
+function unreadNotices(kinds: readonly NotificationKind[]): Promise<Unread[]> {
+  return db.select({ id: notifications.id, userId: notifications.userId, dedupeKey: notifications.dedupeKey }).from(notifications)
     .where(and(inOrg(notifications), isNull(notifications.readAt), inArray(notifications.kind, [...kinds])));
+}
+
+/**
+ * Unread notices that are not due any more: the work was done, moved, or given
+ * to someone else. Deleted, not marked read, so that work which becomes due
+ * again (a task reopened, or handed back) is announced again.
+ */
+async function takeBack(unread: readonly Unread[], due: readonly DueNotice[]): Promise<number> {
+  const current = new Set(due.map((item) => `${item.userId} ${item.dedupeKey}`));
   const stale = unread.filter((row) => !current.has(`${row.userId} ${row.dedupeKey}`)).map((row) => row.id);
-  if (stale.length) await db.update(notifications).set({ readAt: new Date() }).where(and(inOrg(notifications), inArray(notifications.id, stale)));
+  if (stale.length) await db.delete(notifications).where(and(inOrg(notifications), inArray(notifications.id, stale), isNull(notifications.readAt)));
   return stale.length;
 }
 
@@ -152,12 +161,14 @@ async function takeBack(kinds: readonly NotificationKind[], due: readonly DueNot
 export async function sweepOrganization(options: { now?: Date; replies?: boolean } = {}): Promise<{ added: number; takenBack: number }> {
   const now = options.now ?? new Date();
   const replies = options.replies ?? true;
+  const kinds: NotificationKind[] = ["task_due", "follow_up_due", "approval_waiting", ...(replies ? ["reply_overdue" as const] : [])];
+  // Read before what is due: a request made meanwhile is then not mistaken for one that is over.
+  const unread = await unreadNotices(kinds);
   const members = await listOrgMembers();
   const due = (await Promise.all([
     dueTasks(members, now), dueFollowUps(members, now), approvalsWaiting(), replies ? overdueReplies(members, now) : [],
   ])).flat();
-  const kinds: NotificationKind[] = ["task_due", "follow_up_due", "approval_waiting", ...(replies ? ["reply_overdue" as const] : [])];
-  const takenBack = await takeBack(kinds, due);
+  const takenBack = await takeBack(unread, due);
   const from = now.getTime() - NOTIFY_WINDOW_DAYS * 86_400_000;
   const added = await addNotices(due.filter((item) => item.since.getTime() >= from));
   return { added, takenBack };
@@ -183,10 +194,8 @@ export async function emailNotices(mailer: NoticeMailer | null, now = new Date()
   for (const member of await listOrgMembers()) {
     const wants = settings.get(member.userId);
     if (!wants?.email || !member.email) continue;
+    if (wants.lastEmailedAt && wants.lastEmailedAt.getTime() > now.getTime() - EMAIL_GAP_MINUTES * 60_000) continue;
     const own = and(inOrg(notifications), eq(notifications.userId, member.userId));
-    const [recent] = await db.select({ id: notifications.id }).from(notifications)
-      .where(and(own, isNotNull(notifications.emailedAt), gt(notifications.emailedAt, new Date(now.getTime() - EMAIL_GAP_MINUTES * 60_000)))).limit(1);
-    if (recent) continue;
     const items = (await db.select().from(notifications).where(and(
       own, isNull(notifications.readAt), isNull(notifications.emailedAt),
       gt(notifications.createdAt, new Date(now.getTime() - EMAIL_WINDOW_HOURS * 3_600_000)),
@@ -195,6 +204,8 @@ export async function emailNotices(mailer: NoticeMailer | null, now = new Date()
     try {
       await mailer.send(notificationEmail({ to: member.email, baseUrl: mailer.baseUrl, items }));
       await db.update(notifications).set({ emailedAt: now }).where(and(own, inArray(notifications.id, items.map((item) => item.id))));
+      await db.update(notificationPreferences).set({ lastEmailedAt: now })
+        .where(and(inOrg(notificationPreferences), eq(notificationPreferences.userId, member.userId)));
       summary.sent += 1;
     } catch (error) {
       // Tried again next time, until the notices are too old to email.
