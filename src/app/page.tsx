@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { HOME_PATH } from "@/lib/navigation/home";
 
 /**
  * The app has no landing page: "/" opens the workspace (proxy.ts sends a
@@ -6,5 +7,5 @@ import { redirect } from "next/navigation";
  * repository and is not part of a self-hosted install.
  */
 export default function Home() {
-  redirect("/analytics");
+  redirect(HOME_PATH);
 }

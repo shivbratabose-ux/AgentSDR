@@ -5,17 +5,14 @@ import { listOrgMembers } from "@/lib/auth/members";
 import { sendAuthEmail, type AuthEmail } from "@/lib/auth/email";
 import { organizations } from "@/lib/auth/schema";
 import { channelRules } from "@/lib/channels/rules.server";
-import { afterParkedSql } from "@/lib/crm/actionGroups.server";
 import { waitingRequests } from "@/lib/crm/approvals.server";
 import { FOLLOW_UP_EVENT, followUpFromEventData, isFollowUpNoteCurrent } from "@/lib/crm/followUpNote";
-import { personCrmRecordIdSql } from "@/lib/crm/records";
 import { responsibleMembers } from "@/lib/crm/responsible";
-import { crmEvents, crmRecords, crmRecordTasks, crmSequenceRuns } from "@/lib/crm/schema";
+import { crmEvents, crmRecords, crmSequenceRuns } from "@/lib/crm/schema";
+import { openTasksDueBy } from "@/lib/crm/tasks";
 import { db } from "@/lib/db";
 import { publicAppUrl } from "@/lib/http/publicAppUrl";
-import { threadsNeedingReply } from "@/lib/inbox/attention.server";
-import { inboxContacts, inboxMessages } from "@/lib/inbox/schema";
-import { people } from "@/lib/leads/schema";
+import { threadSenders, threadsNeedingReply } from "@/lib/inbox/attention.server";
 import { isMigrationControlPaused } from "@/lib/migration/controls";
 import { inOrg, runInOrganization } from "@/lib/tenancy/scope";
 import { waitingNotices } from "./approvals.server";
@@ -48,17 +45,7 @@ function forDesk(candidates: (string | null)[], members: readonly Member[], sinc
 const deskOf = (lead: NoticeLead) => [lead.ownerUserId, lead.pipelineOwnerUserId];
 
 async function dueTasks(members: readonly Member[], now: Date): Promise<DueNotice[]> {
-  const tasks = await db.select({
-    id: crmRecordTasks.id, title: crmRecordTasks.title, dueAt: crmRecordTasks.dueAt,
-    recordId: crmRecordTasks.crmRecordId, assigneeUserId: crmRecordTasks.assigneeUserId,
-  }).from(crmRecordTasks)
-    .innerJoin(crmRecords, eq(crmRecords.id, crmRecordTasks.crmRecordId))
-    .where(and(
-      inOrg(crmRecordTasks), inOrg(crmRecords), eq(crmRecordTasks.status, "open"), lte(crmRecordTasks.dueAt, now),
-      ne(crmRecords.workflowState, "closed"),
-      // "Follow up later" puts off what was already due, here as in Action required.
-      afterParkedSql(sql`${crmRecordTasks.dueAt}`, sql`${crmRecordTasks.crmRecordId}`),
-    ));
+  const tasks = await openTasksDueBy(now);
   const leads = await noticeLeads(tasks.map((task) => task.recordId));
   return tasks.flatMap((task) => {
     const lead = leads.get(task.recordId);
@@ -112,14 +99,7 @@ async function overdueReplies(members: readonly Member[], now: Date): Promise<Du
   if (!threads.length) return [];
   const [{ replyWithinHours }, contacts] = await Promise.all([
     channelRules("general"),
-    db.select({
-      id: inboxContacts.id, email: inboxContacts.email, firstName: inboxContacts.firstName, lastName: inboxContacts.lastName, company: inboxContacts.company,
-      messageId: inboxMessages.id, subject: inboxMessages.subject, recordId: crmRecords.id,
-    }).from(inboxMessages)
-      .innerJoin(inboxContacts, eq(inboxContacts.id, inboxMessages.contactId))
-      .leftJoin(people, and(inOrg(people), sql`lower(${people.email}) = lower(${inboxContacts.email})`))
-      .leftJoin(crmRecords, eq(crmRecords.id, personCrmRecordIdSql(people.id)))
-      .where(and(inOrg(inboxContacts), inArray(inboxMessages.id, threads.map((thread) => thread.messageId)))),
+    threadSenders(threads.map((thread) => thread.messageId)),
   ]);
   const leads = await noticeLeads(contacts.flatMap((contact) => contact.recordId ?? []));
   const byMessage = new Map(contacts.map((contact) => [contact.messageId, contact]));

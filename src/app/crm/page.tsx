@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
+import { HOME_PATH } from "@/lib/navigation/home";
 
-/** This section's overview now lives in Analytics. */
+/** This section's overview is the Today page. */
 export default function CrmOverviewPage() {
-  redirect("/analytics");
+  redirect(HOME_PATH);
 }

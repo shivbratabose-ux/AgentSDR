@@ -6,6 +6,7 @@ import { AuthShell } from "@/components/auth/AuthShell";
 import { ErrorCallout, SecondaryButton, linkClass } from "@/components/auth/fields";
 import { Spinner } from "@/components/auth/fields";
 import Link from "next/link";
+import { HOME_PATH } from "@/lib/navigation/home";
 
 type Invitation = {
   id: string;
@@ -66,7 +67,7 @@ export default function AcceptInvitationPage({ params }: { params: Promise<{ id:
         return setBusy(null);
       }
     }
-    window.location.href = "/analytics";
+    window.location.href = HOME_PATH;
   }
 
   async function decline() {

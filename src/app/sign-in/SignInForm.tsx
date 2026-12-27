@@ -6,6 +6,7 @@ import { authClient } from "@/lib/auth/client";
 import { AuthShell } from "@/components/auth/AuthShell";
 import { ErrorCallout, Field, InfoCallout, SecondaryButton, SubmitButton, linkClass, quietLinkClass } from "@/components/auth/fields";
 import { GoogleButton, OrDivider } from "@/components/auth/GoogleButton";
+import { HOME_PATH } from "@/lib/navigation/home";
 
 const ACCESS_REQUEST_TO = "pulkit@kandid.ai";
 
@@ -32,7 +33,7 @@ export function SignInForm({
   /** False on an invite-only instance: accounts come from invitations, so "Create one" is not offered. */
   signupAvailable?: boolean;
 }) {
-  const target = from || "/analytics";
+  const target = from || HOME_PATH;
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");

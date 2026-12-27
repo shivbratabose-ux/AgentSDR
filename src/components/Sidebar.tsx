@@ -38,6 +38,7 @@ import { viewIconKey } from "@/lib/crm/boardViews";
 import { APP_VERSION, bugReportUrl, SUPPORT_LINKS } from "@/lib/support";
 import { useDemoMode } from "@/components/demo/DemoProvider";
 import { cn } from "@/utils/cn";
+import { HOME_PATH } from "@/lib/navigation/home";
 
 /**
  * The app sidebar, in the ReUI shape: brand + collapse at the top, a
@@ -309,7 +310,7 @@ export default function Sidebar({ mobile = false, onClose }: { mobile?: boolean;
     const { error } = await authClient.organization.setActive({ organizationId });
     if (error) return setSwitchError(error.message || "Could not switch organization.");
     // A full load, so nothing cached from the previous organization survives.
-    window.location.assign("/analytics");
+    window.location.assign(HOME_PATH);
   }
 
   async function signOut() {
@@ -351,7 +352,7 @@ export default function Sidebar({ mobile = false, onClose }: { mobile?: boolean;
         {/* Brand + collapse */}
         <div className={cn("flex h-14 shrink-0 items-center", collapsed ? "justify-center" : "justify-between pl-4 pr-2.5")}>
           {!collapsed && (
-            <Link href="/analytics" aria-label="AgentSDR home" className="group rounded-md outline-none focus-visible:ring-2 focus-visible:ring-primary-base">
+            <Link href={HOME_PATH} aria-label="AgentSDR home" className="group rounded-md outline-none focus-visible:ring-2 focus-visible:ring-primary-base">
               <Logo className="text-text-strong-950" walk="step" walkOn="hover" />
             </Link>
           )}
@@ -375,7 +376,7 @@ export default function Sidebar({ mobile = false, onClose }: { mobile?: boolean;
           </div>
           {/* Collapsed, the brand stays as Shade's icon, linking home. */}
           {collapsed && (
-            <Link href="/analytics" aria-label="AgentSDR home" className="group rounded-md outline-none focus-visible:ring-2 focus-visible:ring-primary-base">
+            <Link href={HOME_PATH} aria-label="AgentSDR home" className="group rounded-md outline-none focus-visible:ring-2 focus-visible:ring-primary-base">
               <AppIcon small className="size-7" walk="step" walkOn="hover" />
             </Link>
           )}

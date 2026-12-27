@@ -12,6 +12,7 @@ import { SessionGate } from "@/components/auth/SessionGate";
 import { BackupWarning } from "@/components/backups/BackupWarning";
 import { DemoBanner } from "@/components/demo/DemoProvider";
 import { NotificationBell } from "@/components/nav/NotificationBell";
+import { HOME_PATH } from "@/lib/navigation/home";
 
 const CHROMELESS_ROUTES = [
   "/login",
@@ -63,7 +64,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       </div>
 
       <header className="flex h-12 shrink-0 items-center justify-between border-b border-stroke-soft-200 bg-bg-white-0 px-4 md:hidden">
-        <Link href="/analytics" aria-label="AgentSDR home">
+        <Link href={HOME_PATH} aria-label="AgentSDR home">
           <Logo className="text-text-strong-950" iconClassName="size-6" textClassName="text-[17px]" />
         </Link>
         <div className="flex items-center gap-2">

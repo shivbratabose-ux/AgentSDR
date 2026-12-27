@@ -92,6 +92,7 @@
             "group": "AI CRM",
             "pages": [
               "crm/overview",
+              "crm/today",
               "crm/action-required",
               "crm/approvals",
               "crm/writing",

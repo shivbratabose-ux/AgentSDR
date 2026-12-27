@@ -26,6 +26,7 @@ import {
   RiMailFill,
   RiRouteLine,
   RiSettings3Line,
+  RiSunLine,
   RiTimeLine,
   RiTodoLine,
   RiUserSearchLine,
@@ -33,6 +34,7 @@ import {
   type RemixiconComponentType,
 } from "@remixicon/react";
 import { HUE } from "@/components/analytics/theme";
+import { HOME_PATH } from "@/lib/navigation/home";
 import { APP_VERSION, bugReportUrl, SUPPORT_LINKS } from "@/lib/support";
 import { SETTINGS_HOME, SETTINGS_NAV } from "@/components/settings/settingsNav";
 
@@ -102,6 +104,7 @@ const link = (href: string, label: string, icon: RemixiconComponentType, extra: 
 export const NAV_SECTIONS: NavSection[] = [
   {
     entries: [
+      link(HOME_PATH, "Today", RiSunLine),
       link("/analytics", "Analytics", RiBarChartBoxLine),
     ],
   },

@@ -9,11 +9,12 @@
  * Every read is scoped to the organization in scope: record tasks by their
  * own organization_id, definitions through their stage's (scoped) pipeline.
  */
-import { and, asc, desc, eq, gte, ilike, inArray, isNull, lte, max, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, ilike, inArray, isNull, lte, max, ne, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { companies, people } from "@/lib/leads/schema";
 import { currentOrganizationId, inOrg } from "@/lib/tenancy/scope";
 import { isOrgMember } from "@/lib/auth/members";
+import { afterParkedSql } from "./actionGroups.server";
 import { appendCrmEvent, type CrmEventActor } from "./events";
 import { lockCrmRecord, type CrmRecord } from "./records";
 import { CrmConflictError, CrmNotFoundError, type CrmTransaction, withCrmTransaction } from "./repository";
@@ -38,6 +39,24 @@ export const TASK_EVENTS = {
   updated: "task.updated",
   deleted: "task.deleted",
 } as const;
+
+/**
+ * Open tasks due by `until`, on leads that are not closed, for the pages and
+ * notices that put them on someone's desk. "Follow up later" puts off what
+ * was already due, here as in Action required.
+ */
+export function openTasksDueBy(until: Date) {
+  return db.select({
+    id: crmRecordTasks.id, title: crmRecordTasks.title, dueAt: crmRecordTasks.dueAt,
+    recordId: crmRecordTasks.crmRecordId, assigneeUserId: crmRecordTasks.assigneeUserId,
+  }).from(crmRecordTasks)
+    .innerJoin(crmRecords, eq(crmRecords.id, crmRecordTasks.crmRecordId))
+    .where(and(
+      inOrg(crmRecordTasks), inOrg(crmRecords), eq(crmRecordTasks.status, "open"), lte(crmRecordTasks.dueAt, until),
+      ne(crmRecords.workflowState, "closed"),
+      afterParkedSql(sql`${crmRecordTasks.dueAt}`, sql`${crmRecordTasks.crmRecordId}`),
+    ));
+}
 
 type TaskActor = { actorRef?: string | null; actorType?: CrmEventActor };
 

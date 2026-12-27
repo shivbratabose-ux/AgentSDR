@@ -330,9 +330,9 @@ const stillWaiting = and(
   eq(crmDrafts.expectedContextVersion, crmRecords.contextVersion),
 );
 
-/** Every request waiting now, for the notifications job. */
-export async function waitingRequests(): Promise<{ id: string; recordId: string; requestedBy: string; createdAt: Date }[]> {
-  return db.select({ id: crmDraftApprovals.id, recordId: crmRecords.id, requestedBy: crmDraftApprovals.requestedByName, createdAt: crmDraftApprovals.createdAt })
+/** Every request waiting now, for the notifications job and the Today page. */
+export async function waitingRequests(): Promise<{ id: string; recordId: string; requestedBy: string; requestedByUserId: string | null; createdAt: Date }[]> {
+  return db.select({ id: crmDraftApprovals.id, recordId: crmRecords.id, requestedBy: crmDraftApprovals.requestedByName, requestedByUserId: crmDraftApprovals.requestedByUserId, createdAt: crmDraftApprovals.createdAt })
     .from(crmDraftApprovals)
     .innerJoin(crmDrafts, eq(crmDrafts.id, crmDraftApprovals.draftId))
     .innerJoin(crmRecords, eq(crmRecords.id, crmDrafts.crmRecordId))

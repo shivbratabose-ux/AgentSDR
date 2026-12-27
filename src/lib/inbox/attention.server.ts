@@ -137,6 +137,19 @@ export async function threadsNeedingReply(filters: SQL[] = [], now = new Date())
   return threads.filter((thread) => thread.needsReply);
 }
 
+/** Who sent these emails, and their CRM record when they have one. */
+export async function threadSenders(messageIds: readonly string[]) {
+  if (!messageIds.length) return [];
+  return db.select({
+    id: inboxContacts.id, email: inboxContacts.email, firstName: inboxContacts.firstName, lastName: inboxContacts.lastName, company: inboxContacts.company,
+    messageId: inboxMessages.id, subject: inboxMessages.subject, recordId: crmRecords.id,
+  }).from(inboxMessages)
+    .innerJoin(inboxContacts, eq(inboxContacts.id, inboxMessages.contactId))
+    .leftJoin(people, and(inOrg(people), sql`lower(${people.email}) = lower(${inboxContacts.email})`))
+    .leftJoin(crmRecords, eq(crmRecords.id, personCrmRecordIdSql(people.id)))
+    .where(and(inOrg(inboxContacts), inArray(inboxMessages.id, [...messageIds])));
+}
+
 /** Flags for the rows of one page, keyed by the email they belong to. */
 export async function attentionByMessage(contactIds: string[]): Promise<Map<string, ThreadAttention>> {
   if (!contactIds.length) return new Map();

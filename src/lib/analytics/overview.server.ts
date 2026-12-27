@@ -3,6 +3,7 @@ import "server-only";
 import { sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { currentOrganizationId } from "@/lib/tenancy/scope";
+import { accountHealth } from "@/lib/channels/health.server";
 import {
   ANALYTICS_CHANNELS,
   MEETING_SUBCATEGORY_KEYS,
@@ -66,7 +67,7 @@ export async function getOverviewAnalytics(range: AnalyticsRange): Promise<Overv
   const meetingKeys = sql.join(MEETING_SUBCATEGORY_KEYS.map((key) => sql`${key}`), sql`, `);
 
   const limit = createLimiter(3);
-  const [crm, conversion, [reachedRows, repliedRows, stageRows, attentionRows]] = await Promise.all([getCrmSummary(range, limit), getConversionReport(range, limit), runQueries(
+  const [crm, conversion, [reachedRows, repliedRows, stageRows, accounts]] = await Promise.all([getCrmSummary(range, limit), getConversionReport(range, limit), runQueries(
     limit,
     [
       () =>
@@ -97,13 +98,8 @@ export async function getOverviewAnalytics(range: AnalyticsRange): Promise<Overv
           LEFT JOIN crm_subcategories s ON s.id = (e.to_data->>'subcategoryId')::uuid
           WHERE e.organization_id = ${org} AND e.event_type IN ${STAGE_CHANGE_EVENTS} AND ${inCurrentOrPreviousRange(sql`e.created_at`, range)}
           GROUP BY GROUPING SETS ((1), (1, 2))`),
-      () =>
-        // Account health; the CRM queues come from the CRM summary.
-        db.execute<Record<string, number>>(sql`
-          SELECT
-            (SELECT count(*) FROM outreach_mailboxes WHERE organization_id = ${org} AND status = 'failed')::int AS mailboxes,
-            (SELECT count(*) FROM "LinkedInAccount" WHERE "organizationId" = ${org} AND status = 'DISCONNECTED')::int AS linkedin,
-            (SELECT count(*) FROM whatsapp_accounts WHERE organization_id = ${org} AND status <> 'connected')::int AS whatsapp`),
+      // The CRM queues come from the CRM summary.
+      () => accountHealth(),
     ],
   )]);
 
@@ -142,8 +138,6 @@ export async function getOverviewAnalytics(range: AnalyticsRange): Promise<Overv
     customers: metric(stage.all.cur.customers, stage.all.prev.customers),
   };
 
-  const a = attentionRows[0] ?? {};
-
   return {
     view: "overview",
     range,
@@ -166,9 +160,9 @@ export async function getOverviewAnalytics(range: AnalyticsRange): Promise<Overv
       actionRequired: crm.attention.actionRequired,
       overdue: crm.attention.overdue,
       draftsAwaitingReview: crm.drafts.awaitingReview,
-      mailboxesFailing: num(a.mailboxes),
-      linkedinDisconnected: num(a.linkedin),
-      whatsappDisconnected: num(a.whatsapp),
+      mailboxesFailing: accounts.mailboxes,
+      linkedinDisconnected: accounts.linkedin,
+      whatsappDisconnected: accounts.whatsapp,
     },
     crm,
     conversion,

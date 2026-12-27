@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import { AuthShell } from "@/components/auth/AuthShell";
 import { ErrorCallout, Field, SubmitButton } from "@/components/auth/fields";
 import { MIN_PASSWORD_LENGTH, validateSetupInput } from "@/lib/auth/setupInput";
+import { HOME_PATH } from "@/lib/navigation/home";
 
 export function SetupForm() {
   const [name, setName] = useState("");
@@ -34,7 +35,7 @@ export function SetupForm() {
         return setLoading(false);
       }
       // If the account was made but the automatic sign-in failed, sign in by hand.
-      window.location.assign(data.signedIn ? "/analytics" : "/sign-in");
+      window.location.assign(data.signedIn ? HOME_PATH : "/sign-in");
     } catch {
       setError("Could not reach the server. Please try again.");
       setLoading(false);

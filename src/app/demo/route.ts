@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { safeFrom } from "@/components/auth/safeFrom";
 import { auth } from "@/lib/auth/server";
 import { DEMO_DEFAULT_PASSWORD, DEMO_USER_EMAIL, isDemoMode } from "@/lib/demo/mode";
+import { HOME_PATH } from "@/lib/navigation/home";
 
 export const dynamic = "force-dynamic";
 
@@ -27,9 +28,9 @@ function publicOrigin(request: NextRequest): string {
 export async function GET(request: NextRequest) {
   if (!isDemoMode()) return new NextResponse("Not found", { status: 404 });
 
-  const target = new URL(safeFrom(request.nextUrl.searchParams.get("from")) ?? "/analytics", publicOrigin(request));
+  const target = new URL(safeFrom(request.nextUrl.searchParams.get("from")) ?? HOME_PATH, publicOrigin(request));
   // Never loop back into the door itself.
-  if (target.pathname === "/demo") target.href = new URL("/analytics", target).href;
+  if (target.pathname === "/demo") target.href = new URL(HOME_PATH, target).href;
 
   try {
     const { headers } = await auth.api.signInEmail({

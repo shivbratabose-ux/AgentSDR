@@ -5,6 +5,7 @@ import { authClient, useListOrganizations, useSession } from "@/lib/auth/client"
 import { slugify } from "@/lib/auth/slug";
 import { AuthShell } from "@/components/auth/AuthShell";
 import { ErrorCallout, Field, SecondaryButton, SubmitButton } from "@/components/auth/fields";
+import { HOME_PATH } from "@/lib/navigation/home";
 
 export default function OnboardingPage() {
   const { data: session, isPending } = useSession();
@@ -46,7 +47,7 @@ export default function OnboardingPage() {
       setError(active.error.message || "Created, but could not switch into it. Reload and try again.");
       return setLoading(false);
     }
-    window.location.assign("/analytics");
+    window.location.assign(HOME_PATH);
   }
 
   async function switchTo(id: string) {
@@ -57,7 +58,7 @@ export default function OnboardingPage() {
       setError(err.message || "Could not switch organization.");
       return setSwitching(null);
     }
-    window.location.assign("/analytics");
+    window.location.assign(HOME_PATH);
   }
 
   const hasOrgs = !!orgs && orgs.length > 0;
