@@ -12,7 +12,7 @@ import {
 import { sql } from "drizzle-orm";
 import { gridTables } from "@/lib/grid/schema";
 import type { LeadColumnType, LeadEntity, LeadPgType } from "./types";
-import { organizations } from "@/lib/auth/schema";
+import { organizations, users } from "@/lib/auth/schema";
 
 /**
  * The lead database — one People table and one Companies table, shared by
@@ -121,6 +121,22 @@ export const people = pgTable(
   // are created in scripts/create-lead-tables.ts. Drizzle cannot express a
   // partial index here, and they must be partial: a person identified by slug
   // has a NULL email, and NULLs would collide under a plain UNIQUE.
+);
+
+/**
+ * People a colleague marked as contacted outside AgentSDR (a call from their
+ * own phone, an email from their own mailbox). No row means nobody did.
+ * Created by scripts/create-people-contacted.ts; the organization is the person's.
+ * Its columns are fixed, so unlike the tables around it, it is in OWNED_TABLES.
+ */
+export const peopleContacted = pgTable(
+  "people_contacted",
+  {
+    personId: uuid("person_id").primaryKey().references(() => people.id, { onDelete: "cascade" }),
+    markedByUserId: uuid("marked_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    markedAt: timestamp("marked_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("people_contacted_marked_by_idx").on(t.markedByUserId)],
 );
 
 /**

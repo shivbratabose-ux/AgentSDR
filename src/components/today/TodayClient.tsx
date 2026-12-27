@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  RiAlarmWarningLine, RiArrowRightSLine, RiCalendarEventLine, RiCheckDoubleLine, RiDraftLine, RiListCheck2, RiRefreshLine,
+  RiAlarmWarningLine, RiArrowRightSLine, RiCalendarEventLine, RiCheckDoubleLine, RiCheckLine, RiDraftLine, RiListCheck2, RiRefreshLine,
   RiReplyLine, RiShieldCheckLine, RiTimeLine, RiUserAddLine, RiVideoOnLine,
 } from "@remixicon/react";
 import * as Badge from "@/components/alignui/badge";
@@ -28,6 +28,7 @@ import { TodaySkeleton } from "./TodaySkeleton";
  * The home page: what needs this person today, most important first, with the
  * day's plan, the approvals waiting and what the automation did beside it.
  * Every row opens the page where the work is done; nothing is sent from here.
+ * The one thing done here is marking a new lead as contacted.
  */
 
 const REFRESH_MS = 5 * 60_000;
@@ -134,7 +135,7 @@ export function TodayClient() {
           <div className="mt-5 grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
             <div className="flex min-w-0 flex-col gap-5 lg:col-span-8">
               <DoFirst key={`${scope}:${bucket}`} data={data} bucket={bucket} scope={scope} now={now} />
-              <NewLeads leads={data.newLeads} />
+              <NewLeads leads={data.newLeads} now={now} reload={load} />
             </div>
             <div className="flex flex-col gap-5 lg:col-span-4">
               <Schedule entries={data.schedule} now={now} />
@@ -191,8 +192,26 @@ function ShowMore({ count: more, onClick }: { count: number; onClick: () => void
   return <button type="button" onClick={onClick} className="mt-1 flex h-9 items-center justify-center rounded-lg text-label-xs text-text-sub-600 outline-none transition hover:bg-bg-white-0 hover:text-text-strong-950 focus-visible:ring-2 focus-visible:ring-primary-base">Show {more} more</button>;
 }
 
-function NewLeads({ leads: { total, items } }: { leads: TodayResponse["newLeads"] }) {
+function NewLeads({ leads: { total, items, contacted }, now, reload }: { leads: TodayResponse["newLeads"]; now: Date; reload: () => Promise<void> }) {
   const [open, setOpen] = useState(false);
+  const [showContacted, setShowContacted] = useState(false);
+  const [saving, setSaving] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const mark = async (id: string, on: boolean) => {
+    setSaving(id);
+    setError("");
+    try {
+      const response = await fetch(`/api/leads/people/${id}/contacted`, { method: on ? "PUT" : "DELETE" });
+      if (!response.ok) throw new Error();
+      // Opens the list below, so a wrong click can be undone where it happened.
+      if (on) setShowContacted(true);
+      await reload();
+    } catch {
+      setError(on ? "Could not mark this person as contacted. Try again." : "Could not undo this. Try again.");
+    } finally {
+      setSaving(null);
+    }
+  };
   const shown = open ? items : items.slice(0, NEW_LEADS_AT_FIRST);
   return (
     <Frame>
@@ -200,6 +219,7 @@ function NewLeads({ leads: { total, items } }: { leads: TodayResponse["newLeads"
         title="New leads to contact"
         description={total > shown.length ? `The ${shown.length} best of ${total.toLocaleString()} people nobody has contacted, for the whole team.` : "People nobody has contacted, best lead score first, for the whole team."}
       />
+      {error && <p role="alert" className="px-4 pb-2 text-paragraph-xs text-error-base">{error}</p>}
       <FramePanel className="overflow-hidden p-0 sm:p-0">
         {shown.length ? (
           <Tooltip.Provider delayDuration={250}>
@@ -214,12 +234,37 @@ function NewLeads({ leads: { total, items } }: { leads: TodayResponse["newLeads"
                     <span className="block truncate text-paragraph-xs text-text-sub-600">{[lead.title, lead.company].filter(Boolean).join(" · ") || "No job title or company"}</span>
                     {lead.why.length > 0 && <span className="mt-0.5 block text-paragraph-xs text-text-soft-400">{lead.why.join(" · ")}</span>}
                   </span>
-                  <ReachIcons person={lead} />
+                  <span className="flex shrink-0 flex-col items-end gap-1 xl:flex-row xl:items-center xl:gap-3">
+                    <ReachIcons person={lead} />
+                    <Button.Root variant="neutral" mode="stroke" size="xxsmall" disabled={saving !== null} onClick={() => void mark(lead.id, true)} aria-label={`Mark ${lead.name} as contacted`} title="You called or wrote to them yourself">
+                      <Button.Icon as={RiCheckLine} />Contacted
+                    </Button.Root>
+                  </span>
                 </li>
               ))}
             </ul>
           </Tooltip.Provider>
         ) : <EmptyState compact icon={RiUserAddLine} title="No new leads" description="Everyone you can reach has been contacted or is in a campaign. Import people, or find more in Data mining." />}
+        {contacted.length > 0 && (
+          <div className="border-t border-stroke-soft-200">
+            <button type="button" aria-expanded={showContacted} onClick={() => setShowContacted(!showContacted)} className="flex w-full items-center gap-1 px-4 py-2.5 text-label-xs text-text-sub-600 outline-none transition hover:bg-bg-weak-50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-base">
+              <RiArrowRightSLine className={cn("size-4 shrink-0 transition-transform", showContacted && "rotate-90")} aria-hidden="true" />Marked as contacted
+            </button>
+            {showContacted && (
+              <ul className="divide-y divide-stroke-soft-200 border-t border-stroke-soft-200">
+                {contacted.map((lead) => (
+                  <li key={lead.id} className="flex items-center gap-3 px-4 py-2.5">
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-paragraph-sm text-text-strong-950">{who(lead)}</span>
+                      <span className="block truncate text-paragraph-xs text-text-sub-600">{lead.by ? `By ${lead.by}, ` : ""}{agoLabel(lead.at, now)}</span>
+                    </span>
+                    <Button.Root variant="neutral" mode="ghost" size="xxsmall" disabled={saving !== null} onClick={() => void mark(lead.id, false)} aria-label={`Undo: ${lead.name} was not contacted`}>Undo</Button.Root>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
       </FramePanel>
       {items.length > shown.length
         ? <ShowMore count={items.length - shown.length} onClick={() => setOpen(true)} />

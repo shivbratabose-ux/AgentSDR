@@ -18,7 +18,7 @@ import { companies, people } from "@/lib/leads/schema";
 import { personName } from "@/lib/notifications/leads.server";
 import { leadScores } from "@/lib/scoring/schema";
 import { currentOrganizationId, inOrg } from "@/lib/tenancy/scope";
-import { newLeads } from "./newLeads.server";
+import { contactedLeads, newLeads } from "./newLeads.server";
 import {
   ACTIVITY_DAYS, ACTIVITY_EVENTS, activityCounts, activityLines, countItems, judgeApproval, judgeQueueRow, judgeTask, rankNeeds, topOfEachBucket,
   type ScheduleEntry, type TodayNeed, type TodayResponse, type TodayScope,
@@ -128,7 +128,7 @@ export async function getToday(
   const reviewer = canReview(ctx);
   const limit = createLimiter(3);
 
-  const [members, queue, tasks, requests, threads, followUps, meetings, activity, accounts, fresh] = await Promise.all([
+  const [members, queue, tasks, requests, threads, followUps, meetings, activity, accounts, fresh, contacted] = await Promise.all([
     limit(() => listOrgMembers()),
     limit(() => queueRows()),
     limit(() => openTasksDueBy(dayEnd)),
@@ -139,6 +139,7 @@ export async function getToday(
     loadActivity(limit, now),
     limit(() => accountHealth()),
     limit(() => newLeads()),
+    limit(() => contactedLeads()),
   ]);
   const senders = new Map((await threadSenders(threads.map((thread) => thread.messageId))).map((sender) => [sender.messageId, sender]));
   const leads = await leadsOf([
@@ -219,7 +220,7 @@ export async function getToday(
   return {
     counts: countItems(items),
     items: topOfEachBucket(items),
-    newLeads: fresh,
+    newLeads: { ...fresh, contacted },
     schedule,
     approvals: {
       canReview: reviewer, total: shown.length,

@@ -116,6 +116,7 @@ export const INHERITED: Readonly<Record<string, string>> = {
   crm_settings: "crm_pipelines",
   crm_subcategories: "crm_pipelines",
   crm_person_contact_policies: "people",
+  people_contacted: "people",
   crm_conversation_messages: "crm_conversations",
   crm_classifications: "crm_records",
   crm_sequence_versions: "crm_sequences",

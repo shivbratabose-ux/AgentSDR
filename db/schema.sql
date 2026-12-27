@@ -3165,6 +3165,16 @@ CREATE TABLE public.people (
 );
 
 --
+-- Name: people_contacted; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.people_contacted (
+    person_id uuid NOT NULL,
+    marked_by_user_id uuid,
+    marked_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+--
 -- Name: qualification_jobs; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -4529,6 +4539,13 @@ ALTER TABLE ONLY public.outreach_mailboxes
 
 ALTER TABLE ONLY public.outreach_suppression_list
     ADD CONSTRAINT outreach_suppression_list_pkey PRIMARY KEY (id);
+
+--
+-- Name: people_contacted people_contacted_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.people_contacted
+    ADD CONSTRAINT people_contacted_pkey PRIMARY KEY (person_id);
 
 --
 -- Name: people people_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -6108,6 +6125,12 @@ CREATE UNIQUE INDEX outreach_suppression_org_email_uq ON public.outreach_suppres
 --
 
 CREATE INDEX people_company_idx ON public.people USING btree (company_id);
+
+--
+-- Name: people_contacted_marked_by_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX people_contacted_marked_by_idx ON public.people_contacted USING btree (marked_by_user_id);
 
 --
 -- Name: people_created_idx; Type: INDEX; Schema: public; Owner: -
@@ -7940,6 +7963,20 @@ ALTER TABLE ONLY public.outreach_suppression_list
 
 ALTER TABLE ONLY public.people
     ADD CONSTRAINT people_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id) ON DELETE SET NULL;
+
+--
+-- Name: people_contacted people_contacted_marked_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.people_contacted
+    ADD CONSTRAINT people_contacted_marked_by_user_id_fkey FOREIGN KEY (marked_by_user_id) REFERENCES public.users(id) ON DELETE SET NULL;
+
+--
+-- Name: people_contacted people_contacted_person_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.people_contacted
+    ADD CONSTRAINT people_contacted_person_id_fkey FOREIGN KEY (person_id) REFERENCES public.people(id) ON DELETE CASCADE;
 
 --
 -- Name: people people_organization_fk; Type: FK CONSTRAINT; Schema: public; Owner: -

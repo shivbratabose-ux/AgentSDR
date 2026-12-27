@@ -38,6 +38,7 @@ const { resolveDayBounds } = await import("@/lib/crm/taskView");
 const { sendOrRequestApproval } = await import("@/lib/crm/approvalDecisions.server");
 const { crmEvents, crmMeetings, crmPersonContactPolicies, crmRecords } = await import("@/lib/crm/schema");
 const { inboxContacts, inboxMessages } = await import("@/lib/inbox/schema");
+const { setPersonContacted } = await import("@/lib/leads/contacted.server");
 const { getToday } = await import("@/lib/today/today.server");
 type TodayScope = import("@/lib/today/rules").TodayScope;
 type OrgRole = import("@/lib/auth/context").OrgContext["roles"][number];
@@ -270,6 +271,32 @@ await check("new leads: only people nobody contacted, best score first, unscored
     // A call that never went out is not contact.
     await call(fresh.items[0]!.id, "failed");
     assert.equal((await today(rep, "all")).newLeads.total, wanted.length);
+  });
+});
+
+await check("a new lead marked as contacted leaves the list for everyone, and comes back when undone", async () => {
+  const [newOrg] = await db.insert(organizations).values([{ name: "Contacted E2E", slug: `today-contacted-${token}` }]).returning();
+  const [person] = await db.insert(people).values({ organizationId: newOrg!.id, email: `${crypto.randomUUID()}@lead.test`, fullName: "Called by phone", source: "today-e2e" }).returning();
+  const lists = async (user: typeof rep) => {
+    const { items, contacted } = (await today(user)).newLeads;
+    return { fresh: items.map((lead) => lead.name), contacted: contacted.map((lead) => [lead.name, lead.by]) };
+  };
+  await runInOrganization(newOrg!.id, async () => {
+    await ensureCrmDefaults();
+    assert.equal(await setPersonContacted(person!.id, true, rep!.id), true);
+    // A colleague marking the same person again does not take the mark over.
+    assert.equal(await setPersonContacted(person!.id, true, boss!.id), true);
+    assert.deepEqual(await lists(boss), { fresh: [], contacted: [["Called by phone", "rep"]] });
+  });
+  await runInOrganization(other!.id, async () => {
+    assert.equal(await setPersonContacted(person!.id, false, boss!.id), false);
+    assert.equal(await setPersonContacted(crypto.randomUUID(), true, boss!.id), false);
+    assert.deepEqual((await today(boss)).newLeads.contacted, []);
+  });
+  await runInOrganization(newOrg!.id, async () => {
+    assert.deepEqual((await lists(boss)).contacted, [["Called by phone", "rep"]]);
+    assert.equal(await setPersonContacted(person!.id, false, boss!.id), true);
+    assert.deepEqual(await lists(rep), { fresh: ["Called by phone"], contacted: [] });
   });
 });
 

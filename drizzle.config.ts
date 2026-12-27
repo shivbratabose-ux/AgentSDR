@@ -125,6 +125,8 @@ const OWNED_TABLES = [
   "grid_workbooks",
   "icp_profiles",
   "lead_scores",
+  // People marked as contacted (src/lib/leads/schema.ts)
+  "people_contacted",
   "outreach_campaigns",
   "outreach_emails",
   "outreach_leads",

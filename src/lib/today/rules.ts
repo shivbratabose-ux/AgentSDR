@@ -71,11 +71,15 @@ export type NewLead = {
   why: string[];
 };
 
+/** Someone a colleague marked as contacted outside AgentSDR. */
+export type ContactedLead = { id: string; name: string; company: string | null; by: string | null; at: string };
+
 export type TodayResponse = {
   counts: TodayCounts;
   /** The first of each bucket, best first (`topOfEachBucket`). */
   items: TodayItem[];
-  newLeads: { total: number; items: NewLead[] };
+  /** `contacted`: the latest marks, newest first, so that a wrong one can be undone. */
+  newLeads: { total: number; items: NewLead[]; contacted: ContactedLead[] };
   schedule: ScheduleEntry[];
   /** For a reviewer, every request waiting; for anyone else, their own. */
   approvals: { canReview: boolean; total: number; items: WaitingApproval[] };
@@ -249,6 +253,7 @@ export function waitedFor(since: string, now: Date): string {
 // --- who to contact first -------------------------------------------------------------
 
 export const NEW_LEADS_LOADED = 25;
+export const CONTACTED_LOADED = 10;
 
 /** The two things that counted most for this person. What is missing or did not match is on the scoring page. */
 export function whyContact(reasons: readonly ScoreReason[]): string[] {
