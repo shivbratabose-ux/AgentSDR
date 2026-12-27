@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { CRM_ACTION_GROUPS } from "@/lib/crm/actionGroups";
 import {
-  activityCounts, activityLines, countItems, judgeApproval, judgeQueueRow, judgeTask, latePoints, rankNeeds, topOfEachBucket, waitedFor,
+  activityCounts, activityLines, countItems, judgeApproval, judgeQueueRow, judgeTask, latePoints, rankNeeds, topOfEachBucket, waitedFor, whyContact,
   type QueueFacts, type TodayNeed,
 } from "./rules";
 
@@ -92,5 +92,15 @@ describe("what the automation did", () => {
   });
   test("counts leave out what did not happen", () => {
     expect(activityCounts(new Map([["draft.generated", 3], ["unknown", 4]]))).toEqual([{ text: "drafts written", count: 3, failed: false }]);
+  });
+});
+
+describe("why contact someone", () => {
+  test("the two strongest matches, never what is missing or did not match", () => {
+    expect(whyContact([
+      { kind: "fit_unknown", label: "Role: no data", points: 60 }, { kind: "fit_miss", label: "Too small", points: 0 },
+      { kind: "intent", label: "Opened twice", points: 10 }, { kind: "fit", label: "Right role", points: 25 }, { kind: "fit", label: "Right industry", points: 50 },
+    ])).toEqual(["Right industry", "Right role"]);
+    expect(whyContact([])).toEqual([]);
   });
 });

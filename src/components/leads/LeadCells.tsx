@@ -90,7 +90,7 @@ function ReachIcon({ item }: { item: Reach }) {
   );
 }
 
-export function ReachIcons({ person }: { person: PersonRow["person"] }) {
+export function ReachIcons({ person }: { person: Pick<PersonRow["person"], "email" | "linkedinUrl" | "phone"> }) {
   const items: Reach[] = [
     { key: "email", label: "Email", icon: RiMailFill, color: CHANNEL_META.email.color, value: person.email, copy: true },
     { key: "linkedin", label: "LinkedIn", icon: RiLinkedinBoxFill, color: CHANNEL_META.linkedin.color, value: person.linkedinUrl, href: person.linkedinUrl ? linkedInPersonHref(person.linkedinUrl) : undefined },

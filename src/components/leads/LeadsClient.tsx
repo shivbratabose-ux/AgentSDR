@@ -23,7 +23,7 @@ import { activeFilterCount, EMPTY_FILTERS, PAGE_SIZE, SORTS, type CompanyRow, ty
 
 type ListState<F> = { query: string; filters: F; sort: string; direction: Direction; page: number };
 type Data<R> = { rows: R[]; total: number } | null;
-type Props = { initialTab: LeadsTab; initialRows: PersonRow[] | CompanyRow[]; initialTotal: number };
+type Props = { initialTab: LeadsTab; initialSort?: string; initialRows: PersonRow[] | CompanyRow[]; initialTotal: number };
 
 const DEFAULT_SORT = "updated";
 const DESC_FIRST = new Set(["updated", "people", "created", "score"]);
@@ -59,10 +59,10 @@ function pageItems(current: number, pages: number): Array<number | "gap-start" |
   return items;
 }
 
-export default function LeadsClient({ initialTab, initialRows, initialTotal }: Props) {
+export default function LeadsClient({ initialTab, initialSort = DEFAULT_SORT, initialRows, initialTotal }: Props) {
   const pathname = usePathname();
   const [tab, setTab] = useState<LeadsTab>(initialTab);
-  const [peopleState, setPeopleState] = useState(freshPeople);
+  const [peopleState, setPeopleState] = useState(() => ({ ...freshPeople(), sort: initialSort }));
   const [companiesState, setCompaniesState] = useState(freshCompanies);
   const [peopleData, setPeopleData] = useState<Data<PersonRow>>(initialTab === "people" ? { rows: initialRows as PersonRow[], total: initialTotal } : null);
   const [companiesData, setCompaniesData] = useState<Data<CompanyRow>>(initialTab === "companies" ? { rows: initialRows as CompanyRow[], total: initialTotal } : null);
@@ -71,7 +71,7 @@ export default function LeadsClient({ initialTab, initialRows, initialTotal }: P
   const [reloadToken, setReloadToken] = useState(0);
   const [showImport, setShowImport] = useState(false);
   const [subcategories, setSubcategories] = useState<Subcategory[]>([]);
-  const skipUrl = useRef<string | null>(requestUrl(initialTab, initialTab === "people" ? freshPeople() : freshCompanies()));
+  const skipUrl = useRef<string | null>(requestUrl(initialTab, initialTab === "people" ? { ...freshPeople(), sort: initialSort } : freshCompanies()));
 
   const isPeople = tab === "people";
   const state = isPeople ? peopleState : companiesState;

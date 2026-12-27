@@ -9,6 +9,7 @@
  * there is a current summary.
  */
 import type { CrmActionGroup } from "@/lib/crm/actionGroups";
+import type { LeadTier, ScoreReason } from "@/lib/scoring/icp";
 
 export const TODAY_BUCKETS = ["reply", "draft", "approval", "due", "other"] as const;
 export type TodayBucket = (typeof TODAY_BUCKETS)[number];
@@ -56,10 +57,25 @@ export type WaitingApproval = { id: string; name: string; company: string | null
 
 export type ActivityLine = { id: string; text: string; failed: boolean; who: string; others: number; at: string; href: string | null };
 
+/** Someone nobody has contacted yet. People have no owner until they are a CRM lead, so everyone sees the same ones. */
+export type NewLead = {
+  id: string;
+  name: string;
+  title: string | null;
+  company: string | null;
+  email: string | null;
+  phone: string | null;
+  linkedinUrl: string | null;
+  score: { tier: LeadTier; score: number } | null;
+  /** What earned them their score, strongest first. */
+  why: string[];
+};
+
 export type TodayResponse = {
   counts: TodayCounts;
   /** The first of each bucket, best first (`topOfEachBucket`). */
   items: TodayItem[];
+  newLeads: { total: number; items: NewLead[] };
   schedule: ScheduleEntry[];
   /** For a reviewer, every request waiting; for anyone else, their own. */
   approvals: { canReview: boolean; total: number; items: WaitingApproval[] };
@@ -228,6 +244,16 @@ export function waitedFor(since: string, now: Date): string {
   if (hours < 24) return `${hours} h`;
   const days = Math.floor(hours / 24);
   return `${days} ${days === 1 ? "day" : "days"}`;
+}
+
+// --- who to contact first -------------------------------------------------------------
+
+export const NEW_LEADS_LOADED = 25;
+
+/** The two things that counted most for this person. What is missing or did not match is on the scoring page. */
+export function whyContact(reasons: readonly ScoreReason[]): string[] {
+  return unique(reasons.filter((reason) => (reason.kind === "fit" || reason.kind === "intent") && reason.points > 0)
+    .toSorted((a, b) => b.points - a.points).map((reason) => reason.label)).slice(0, 2);
 }
 
 // --- what the automation did --------------------------------------------------------

@@ -4,17 +4,20 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   RiAlarmWarningLine, RiArrowRightSLine, RiCalendarEventLine, RiCheckDoubleLine, RiDraftLine, RiListCheck2, RiRefreshLine,
-  RiReplyLine, RiShieldCheckLine, RiTimeLine, RiVideoOnLine,
+  RiReplyLine, RiShieldCheckLine, RiTimeLine, RiUserAddLine, RiVideoOnLine,
 } from "@remixicon/react";
 import * as Badge from "@/components/alignui/badge";
 import * as Button from "@/components/alignui/button";
 import * as SegmentedControl from "@/components/alignui/segmented-control";
+import * as Tooltip from "@/components/alignui/tooltip";
 import { Frame, FrameFooterLink, FrameHeader, FramePanel } from "@/components/analytics/kit/Frame";
 import { KpiCell, KpiStrip } from "@/components/analytics/kit/KpiStrip";
 import { ErrorState } from "@/components/crm/CrmLayout";
 import { useRecordChanged } from "@/components/crm/recordEvents";
+import { ReachIcons } from "@/components/leads/LeadCells";
 import { EmptyState } from "@/components/page/EmptyState";
 import { PageHeader } from "@/components/page/PageHeader";
+import { ScoreBadge } from "@/components/scoring/ScoreBadge";
 import { localDayStart } from "@/lib/crm/taskView";
 import { agoLabel } from "@/lib/notifications/rules";
 import { ITEMS_PER_BUCKET, waitedFor, type AccountHealth, type ScheduleEntry, type TodayBucket, type TodayItem, type TodayLevel, type TodayResponse, type TodayScope } from "@/lib/today/rules";
@@ -31,6 +34,7 @@ const REFRESH_MS = 5 * 60_000;
 /** Coming back to the tab reloads it, unless it was loaded this recently. */
 const FRESH_MS = 60_000;
 const SHOWN_AT_FIRST = 8;
+const NEW_LEADS_AT_FIRST = 5;
 
 const LEVELS: Record<TodayLevel, { label: string; color: "red" | "orange" | "gray" }> = {
   high: { label: "High", color: "red" },
@@ -128,7 +132,10 @@ export function TodayClient() {
             ))}
           </KpiStrip>
           <div className="mt-5 grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
-            <DoFirst key={`${scope}:${bucket}`} data={data} bucket={bucket} scope={scope} now={now} />
+            <div className="flex min-w-0 flex-col gap-5 lg:col-span-8">
+              <DoFirst key={`${scope}:${bucket}`} data={data} bucket={bucket} scope={scope} now={now} />
+              <NewLeads leads={data.newLeads} />
+            </div>
             <div className="flex flex-col gap-5 lg:col-span-4">
               <Schedule entries={data.schedule} now={now} />
               <Approvals approvals={data.approvals} now={now} />
@@ -164,7 +171,7 @@ function DoFirst({ data, bucket, scope, now }: { data: TodayResponse; bucket: To
   const title = bucket ? BUCKETS.find((one) => one.key === bucket)!.label : "Do first";
   const [href, page] = bucket === "approval" ? ["/crm/approvals", "Approvals"] : ["/crm/actions", "Action required"];
   return (
-    <Frame className="lg:col-span-8">
+    <Frame>
       <FrameHeader title={title} description={total > shown.length ? `The ${shown.length} most important of ${total.toLocaleString()}` : "Most important first: who is interested, how strong the lead is and how long it has waited."} />
       <FramePanel className="overflow-hidden p-0 sm:p-0">
         {shown.length ? (
@@ -174,8 +181,49 @@ function DoFirst({ data, bucket, scope, now }: { data: TodayResponse; bucket: To
         )}
       </FramePanel>
       {loaded.length > shown.length
-        ? <button type="button" onClick={() => setOpen(true)} className="mt-1 flex h-9 items-center justify-center rounded-lg text-label-xs text-text-sub-600 outline-none transition hover:bg-bg-white-0 hover:text-text-strong-950 focus-visible:ring-2 focus-visible:ring-primary-base">Show {loaded.length - shown.length} more</button>
+        ? <ShowMore count={loaded.length - shown.length} onClick={() => setOpen(true)} />
         : <FrameFooterLink href={href}>Open {page}</FrameFooterLink>}
+    </Frame>
+  );
+}
+
+function ShowMore({ count: more, onClick }: { count: number; onClick: () => void }) {
+  return <button type="button" onClick={onClick} className="mt-1 flex h-9 items-center justify-center rounded-lg text-label-xs text-text-sub-600 outline-none transition hover:bg-bg-white-0 hover:text-text-strong-950 focus-visible:ring-2 focus-visible:ring-primary-base">Show {more} more</button>;
+}
+
+function NewLeads({ leads: { total, items } }: { leads: TodayResponse["newLeads"] }) {
+  const [open, setOpen] = useState(false);
+  const shown = open ? items : items.slice(0, NEW_LEADS_AT_FIRST);
+  return (
+    <Frame>
+      <FrameHeader
+        title="New leads to contact"
+        description={total > shown.length ? `The ${shown.length} best of ${total.toLocaleString()} people nobody has contacted, for the whole team.` : "People nobody has contacted, best lead score first, for the whole team."}
+      />
+      <FramePanel className="overflow-hidden p-0 sm:p-0">
+        {shown.length ? (
+          <Tooltip.Provider delayDuration={250}>
+            <ul className="divide-y divide-stroke-soft-200">
+              {shown.map((lead) => (
+                <li key={lead.id} className="flex items-center gap-3 px-4 py-3">
+                  <span className="flex w-14 shrink-0 justify-center">
+                    {lead.score ? <ScoreBadge tier={lead.score.tier} score={lead.score.score} size="small" /> : <span className="text-paragraph-xs text-text-soft-400">No score</span>}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-label-sm text-text-strong-950">{lead.name}</span>
+                    <span className="block truncate text-paragraph-xs text-text-sub-600">{[lead.title, lead.company].filter(Boolean).join(" · ") || "No job title or company"}</span>
+                    {lead.why.length > 0 && <span className="mt-0.5 block text-paragraph-xs text-text-soft-400">{lead.why.join(" · ")}</span>}
+                  </span>
+                  <ReachIcons person={lead} />
+                </li>
+              ))}
+            </ul>
+          </Tooltip.Provider>
+        ) : <EmptyState compact icon={RiUserAddLine} title="No new leads" description="Everyone you can reach has been contacted or is in a campaign. Import people, or find more in Data mining." />}
+      </FramePanel>
+      {items.length > shown.length
+        ? <ShowMore count={items.length - shown.length} onClick={() => setOpen(true)} />
+        : <FrameFooterLink href="/leads?sort=score">Open Leads</FrameFooterLink>}
     </Frame>
   );
 }

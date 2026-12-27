@@ -21,7 +21,11 @@ if (!/@(localhost|127\.0\.0\.1)[:/]/.test(process.env.DATABASE_URL ?? "")) {
 const { db } = await import("@/lib/db");
 const { members, organizations, users } = await import("@/lib/auth/schema");
 const { people } = await import("@/lib/leads/schema");
-const { mailboxes } = await import("@/lib/outreach/schema");
+const { mailboxes, outreachCampaigns, outreachLeads, suppressionList } = await import("@/lib/outreach/schema");
+const { campaigns: linkedinCampaigns, leads: linkedinLeads } = await import("@/lib/linkedin/schema");
+const { whatsappCampaignLeads, whatsappCampaigns } = await import("@/lib/whatsapp/schema");
+const { callSessions } = await import("@/lib/calls/schema");
+const { leadScores } = await import("@/lib/scoring/schema");
 const { channelSettings } = await import("@/lib/channels/schema");
 const { runInOrganization } = await import("@/lib/tenancy/scope");
 const { ensureCrmDefaults } = await import("@/lib/crm/defaults");
@@ -32,7 +36,7 @@ const { countCrmActionGroups } = await import("@/lib/crm/queries");
 const { createRecordTask } = await import("@/lib/crm/tasks");
 const { resolveDayBounds } = await import("@/lib/crm/taskView");
 const { sendOrRequestApproval } = await import("@/lib/crm/approvalDecisions.server");
-const { crmEvents, crmMeetings, crmRecords } = await import("@/lib/crm/schema");
+const { crmEvents, crmMeetings, crmPersonContactPolicies, crmRecords } = await import("@/lib/crm/schema");
 const { inboxContacts, inboxMessages } = await import("@/lib/inbox/schema");
 const { getToday } = await import("@/lib/today/today.server");
 type TodayScope = import("@/lib/today/rules").TodayScope;
@@ -222,11 +226,58 @@ await check("activity tells what ran by itself, never what a person did, and a b
   });
 });
 
+await check("new leads: only people nobody contacted, best score first, unscored last", async () => {
+  const [newOrg] = await db.insert(organizations).values([{ name: "New leads E2E", slug: `today-new-${token}` }]).returning();
+  await runInOrganization(newOrg!.id, async () => {
+    await ensureCrmDefaults();
+    const organizationId = newOrg!.id;
+    const person = async (fullName: string, score: number | null, over: Partial<typeof people.$inferInsert> = {}, excluded = false) => {
+      const [row] = await db.insert(people).values({ organizationId, email: `${crypto.randomUUID()}@lead.test`, fullName, source: "today-e2e", ...over }).returning();
+      if (score !== null) await db.insert(leadScores).values({
+        organizationId, personId: row!.id, fit: score, intent: 0, score, tier: excluded ? "X" : "B", excluded, modelVersion: "e2e",
+        reasons: [{ kind: "fit_unknown", label: "No data", points: 13 }, { kind: "fit", label: "Right role", points: 25 }, { kind: "fit", label: "Right industry", points: 50 }],
+      });
+      return row!;
+    };
+    await person("Second", 40);
+    await person("Unscored", null, { email: null, phone: "+919800000001" });
+    await person("Best", 80);
+    const wanted = ["Best", "Second", "Unscored"];
+
+    // Each of these has the top score and is left out for one reason of its own.
+    await person("Unreachable", 99, { email: null });
+    await person("Excluded", 99, {}, true);
+    await newLead("Replied", null, {}, organizationId);
+    const [stop, unsubscribed, emailed, whatsapp, linkedin, called, met] = await Promise.all(["Stop", "Unsubscribed", "Emailed", "WhatsApp", "LinkedIn", "Called", "Met"].map((name) => person(name, 99)));
+    await db.insert(crmPersonContactPolicies).values({ personId: stop!.id, doNotContact: true, source: "human", setAt: now });
+    await db.insert(suppressionList).values({ organizationId, email: unsubscribed!.email!.toUpperCase(), reason: "unsubscribed" });
+    const [campaign] = await db.insert(outreachCampaigns).values({ organizationId, name: "Draft" }).returning();
+    await db.insert(outreachLeads).values({ campaignId: campaign!.id, personId: emailed!.id });
+    const [waCampaign] = await db.insert(whatsappCampaigns).values({ organizationId, name: "WA" }).returning();
+    await db.insert(whatsappCampaignLeads).values({ campaignId: waCampaign!.id, personId: whatsapp!.id, phone: "+919800000002" });
+    const [liCampaign] = await db.insert(linkedinCampaigns).values({ organizationId, name: "LI", updatedAt: now }).returning();
+    await db.insert(linkedinLeads).values({ organizationId, campaignId: liCampaign!.id, personId: linkedin!.id, sourceLinkedinIdentifier: "li", updatedAt: now });
+    const call = (personId: string, status: "failed" | "no_recording") => db.insert(callSessions).values({ organizationId, personId, phone: "+919800000003", status, uploadTokenHash: crypto.randomUUID(), tokenExpiresAt: now });
+    await call(called!.id, "no_recording");
+    await db.insert(inboxContacts).values({ organizationId, email: met!.email! });
+
+    const fresh = (await today(boss)).newLeads;
+    assert.deepEqual(fresh.items.map((lead) => lead.name), wanted);
+    assert.equal(fresh.total, wanted.length);
+    assert.deepEqual(fresh.items[0]!.why, ["Right industry", "Right role"]);
+    assert.deepEqual(fresh.items[0]!.score, { tier: "B", score: 80 });
+
+    // A call that never went out is not contact.
+    await call(fresh.items[0]!.id, "failed");
+    assert.equal((await today(rep, "all")).newLeads.total, wanted.length);
+  });
+});
+
 await check("another organization sees none of it", async () => {
   await runInOrganization(other!.id, async () => {
     await ensureCrmDefaults();
     const theirs = await today(boss, "all");
-    assert.equal(theirs.counts.total + theirs.schedule.length + theirs.approvals.total + theirs.activity.recent.length + theirs.accounts.mailboxes, 0);
+    assert.equal(theirs.counts.total + theirs.schedule.length + theirs.approvals.total + theirs.activity.recent.length + theirs.accounts.mailboxes + theirs.newLeads.total, 0);
   });
 });
 
