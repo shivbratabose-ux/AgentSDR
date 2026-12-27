@@ -28,6 +28,8 @@ import { TodaySkeleton } from "./TodaySkeleton";
  */
 
 const REFRESH_MS = 5 * 60_000;
+/** Coming back to the tab reloads it, unless it was loaded this recently. */
+const FRESH_MS = 60_000;
 const SHOWN_AT_FIRST = 8;
 
 const LEVELS: Record<TodayLevel, { label: string; color: "red" | "orange" | "gray" }> = {
@@ -51,6 +53,7 @@ function useToday(scope: TodayScope) {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const latest = useRef(0);
+  const loadedAt = useRef(0);
   const load = useCallback(async () => {
     const run = ++latest.current;
     setLoading(true);
@@ -62,6 +65,7 @@ function useToday(scope: TodayScope) {
       if (run !== latest.current) return;
       if (!response.ok || !body) throw new Error(typeof body?.error === "string" ? body.error : "Could not load today's work");
       setData(body as TodayResponse);
+      loadedAt.current = Date.now();
       setError("");
     } catch (cause) {
       if (run === latest.current) setError(cause instanceof Error ? cause.message : "Could not load today's work");
@@ -73,7 +77,10 @@ function useToday(scope: TodayScope) {
     const first = window.setTimeout(load, 0);
     const refresh = () => { if (document.visibilityState === "visible") void load(); };
     const timer = window.setInterval(refresh, REFRESH_MS);
-    return () => { window.clearTimeout(first); window.clearInterval(timer); };
+    // A tab left open overnight must not show yesterday's list.
+    const back = () => { if (Date.now() - loadedAt.current > FRESH_MS) refresh(); };
+    document.addEventListener("visibilitychange", back);
+    return () => { window.clearTimeout(first); window.clearInterval(timer); document.removeEventListener("visibilitychange", back); };
   }, [load]);
   // A lead handled in the pop-up over this page leaves the list.
   const changed = useRef<number | undefined>(undefined);
