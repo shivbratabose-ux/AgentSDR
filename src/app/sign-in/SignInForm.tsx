@@ -7,6 +7,7 @@ import { AuthShell } from "@/components/auth/AuthShell";
 import { ErrorCallout, Field, InfoCallout, SecondaryButton, SubmitButton, linkClass, quietLinkClass } from "@/components/auth/fields";
 import { GoogleButton, OrDivider } from "@/components/auth/GoogleButton";
 import { HOME_PATH } from "@/lib/navigation/home";
+import { CodeStep } from "./CodeStep";
 
 const ACCESS_REQUEST_TO = "pulkit@kandid.ai";
 
@@ -41,6 +42,23 @@ export function SignInForm({
   const [resent, setResent] = useState(false);
   const [loading, setLoading] = useState(false);
   const [resending, setResending] = useState(false);
+  // The password was right and this person has two-factor sign-in on. Asked for
+  // here rather than on a page of its own, so the address keeps its query: an
+  // AI assistant's (OAuth) sign-in travels in it.
+  const [codeNeeded, setCodeNeeded] = useState(false);
+
+  /** Signed in. An AI assistant (OAuth) sign-in answers with the next step of that flow. */
+  function finish(data: unknown) {
+    const next = data as { redirect?: boolean; url?: unknown } | null;
+    window.location.href = next?.redirect === true && typeof next.url === "string" ? next.url : target;
+  }
+
+  function backToPassword(message: string) {
+    setCodeNeeded(false);
+    setPassword("");
+    setLoading(false);
+    setError(message);
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -50,9 +68,8 @@ export function SignInForm({
     setLoading(true);
     const { data, error: err } = await authClient.signIn.email({ email, password, callbackURL: target });
     if (!err) {
-      // An AI assistant (OAuth) sign-in answers with the next step of that flow.
-      const next = data as { redirect?: boolean; url?: unknown } | null;
-      window.location.href = next?.redirect === true && typeof next.url === "string" ? next.url : target;
+      if ((data as { twoFactorRedirect?: boolean } | null)?.twoFactorRedirect) setCodeNeeded(true);
+      else finish(data);
       return;
     }
     if (err.code === "EMAIL_NOT_VERIFIED") setUnverified(true);
@@ -70,6 +87,8 @@ export function SignInForm({
   }
 
   const q = from ? `?from=${encodeURIComponent(from)}` : "";
+
+  if (codeNeeded) return <CodeStep onDone={finish} onStartOver={backToPassword} />;
 
   return (
     <AuthShell

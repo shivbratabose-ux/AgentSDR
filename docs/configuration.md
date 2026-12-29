@@ -174,7 +174,7 @@ when configured.
 |---|---|
 | **Required?** | Yes. |
 | **Default** | None. |
-| **What it does** | Signs login sessions. Use 32 or more random characters. Changing it signs everyone out (nothing else breaks). |
+| **What it does** | Signs login sessions. Use 32 or more random characters. Also encrypts two-factor phone keys and the token-signing key for AI assistants. Keep it stable and keep a copy with your backups: changing it signs everyone out, and people with [two-factor sign-in](/workspace/two-factor) cannot sign in with a password until theirs is reset. |
 | **How to get it** | `openssl rand -hex 32` |
 | **Example** | `BETTER_AUTH_SECRET=3f9a...` (64 hex characters) |
 | **Read in** | `src/lib/auth/server.ts` |

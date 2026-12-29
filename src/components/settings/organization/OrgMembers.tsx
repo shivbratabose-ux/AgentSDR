@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import * as Button from "@/components/alignui/button";
 import * as Input from "@/components/alignui/input";
 import * as Select from "@/components/alignui/select";
@@ -9,6 +9,7 @@ import { useDialogs } from "@/components/DialogProvider";
 import { Callout, Field } from "@/components/settings/SettingsKit";
 import { authClient } from "@/lib/auth/client";
 import { ROLE_LABELS, type OrgRole } from "@/lib/auth/permissions";
+import type { MemberTwoFactor } from "@/lib/auth/twoFactorRules";
 import { asOrgRole, useAsyncAction, useOrgAccess } from "./useOrgAccess";
 
 const date = (d: Date | string) => new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
@@ -20,6 +21,18 @@ export function OrgMembers() {
   const [email, setEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<OrgRole>("member");
   const [copied, setCopied] = useState<string | null>(null);
+  // Who has two-factor sign-in on; only people who manage members may know.
+  const [twoFactor, setTwoFactor] = useState<MemberTwoFactor[]>([]);
+  const manages = Boolean(role) && can({ member: ["update"] });
+  const loadTwoFactor = useCallback(async () => {
+    const response = await fetch("/api/settings/two-factor", { cache: "no-store" }).catch(() => null);
+    if (response?.ok) setTwoFactor(((await response.json()) as { members: MemberTwoFactor[] }).members);
+  }, []);
+  useEffect(() => {
+    // Initial fetch; state is set after the awaited response, not synchronously.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (manages) void loadTwoFactor();
+  }, [manages, loadTwoFactor]);
 
   if (loading) return <p className="text-paragraph-sm text-text-sub-600">Loading…</p>;
   if (!org || !role) return <Callout tone="error">{loadError || "No active organization."}</Callout>;
@@ -82,6 +95,23 @@ export function OrgMembers() {
       authClient.organization.removeMember({ memberIdOrEmail: memberId, organizationId: org.id }),
     );
     if (ok) await reload();
+  }
+
+  async function resetTwoFactor(memberUserId: string, label: string) {
+    const confirmed = await dialogs.confirm({
+      title: `Reset two-factor sign-in for ${label}?`,
+      description: "For a lost phone. They are signed out everywhere and can sign in with their password alone until they set it up again. Make sure it is really them asking.",
+      confirmLabel: "Reset",
+      variant: "error",
+    });
+    if (!confirmed) return;
+    const ok = await run(`two-factor-${memberUserId}`, async () => {
+      const response = await fetch(`/api/settings/two-factor/${memberUserId}`, { method: "DELETE" });
+      if (response.ok) return {};
+      const body = (await response.json().catch(() => null)) as { error?: string } | null;
+      return { error: { message: body?.error || "Could not reset it. Try again." } };
+    });
+    if (ok) await loadTwoFactor();
   }
 
   return (
@@ -156,6 +186,7 @@ export function OrgMembers() {
             const isSelf = m.userId === userId;
             const lastOwner = mRole === "owner" && owners <= 1;
             // Only an owner may touch an owner; nobody may change the last one.
+            const secured = twoFactor.find((t) => t.userId === m.userId);
             const editable = (canUpdate || canRemove) && !isSelf && !lastOwner && (isOwner || mRole !== "owner");
             return (
               <div key={m.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
@@ -165,10 +196,16 @@ export function OrgMembers() {
                     {isSelf && <span className="ml-1.5 text-paragraph-xs text-text-soft-400">(you)</span>}
                   </p>
                   <p className="truncate text-paragraph-xs text-text-sub-600">
-                    {m.user.email} · joined {date(m.createdAt)}
+                    {m.user.email}
+                    {secured && " · two-factor on"} · joined {date(m.createdAt)}
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
+                  {secured?.canReset && (
+                    <Button.Root variant="neutral" mode="stroke" size="xsmall" disabled={busy === `two-factor-${m.userId}`} onClick={() => void resetTwoFactor(m.userId, m.user.name || m.user.email)}>
+                      Reset two-factor
+                    </Button.Root>
+                  )}
                   {editable && canUpdate ? (
                     <Select.Root size="xsmall" value={mRole} disabled={busy === `role-${m.id}`} onValueChange={(v) => void changeRole(m.id, v as OrgRole)}>
                       <Select.Trigger aria-label={`Role for ${m.user.email}`} className="w-28">

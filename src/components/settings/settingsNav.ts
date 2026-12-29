@@ -19,6 +19,7 @@ import {
   RiPaletteLine,
   RiPriceTag3Line,
   RiQuillPenLine,
+  RiShieldKeyholeLine,
   RiWhatsappLine,
   type RemixiconComponentType,
 } from "@remixicon/react";
@@ -108,6 +109,7 @@ export const SETTINGS_NAV: { label: string; items: SettingsNavItem[] }[] = [
   {
     label: "Preferences",
     items: [
+      { href: "/settings/security", label: "Security", icon: RiShieldKeyholeLine },
       { href: "/settings/notifications", label: "Notifications", icon: RiNotification3Line },
       { href: "/settings/appearance", label: "Appearance", icon: RiPaletteLine },
     ],

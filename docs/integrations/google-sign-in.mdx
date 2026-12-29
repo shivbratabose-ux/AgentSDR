@@ -19,6 +19,8 @@ This is optional. It adds a **Continue with Google** button next to email and pa
 
 When both `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set, the button appears and the sign-in goes through Google. If either is empty, the button is hidden. Signing in with Google as an address that already has a password account links the two instead of creating a second user.
 
+Google sign-in does not ask for AgentSDR's own [two-factor code](/workspace/two-factor); it relies on 2-Step Verification in the person's Google account.
+
 <Steps>
   <Step title="Configure the OAuth consent screen">
     In the [Google Cloud console](https://console.cloud.google.com) open **Google Auth platform** (previously **APIs & Services → OAuth consent screen**). If it asks you to get started, click **Get started** and fill in the app name, a user support email, the **Audience** and a contact email.

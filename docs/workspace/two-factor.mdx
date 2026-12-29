@@ -1,0 +1,51 @@
+---
+title: "Two-factor sign-in"
+description: "Ask for a code from your phone after your password, keep backup codes, and get back in after losing a phone."
+icon: "shield-check"
+---
+
+With two-factor sign-in on, your password alone no longer signs you in. After it, you type a 6-digit code from an app on your phone. Someone who learns or guesses your password still cannot get in.
+
+Each person turns it on for their own account. Nobody is asked for a code until they do.
+
+## Turn it on
+
+You need an authenticator app on your phone, such as Google Authenticator or Microsoft Authenticator.
+
+<Steps>
+  <Step title="Open Security">
+    Go to **Settings**, then **Security** under **Preferences**. Choose **Turn on** and enter your password.
+  </Step>
+  <Step title="Connect your phone">
+    In the app, add an account and scan the picture. If you cannot scan it, type the key shown beside it. Then enter the 6-digit code the app shows and choose **Turn on**.
+  </Step>
+  <Step title="Save your backup codes">
+    You get 10 codes. Each signs you in once if you do not have your phone. Copy or download them and keep them somewhere other than your phone. They are not shown again.
+  </Step>
+</Steps>
+
+## Sign in
+
+Enter your email and password, then the code the app shows. The code changes every 30 seconds.
+
+After 5 wrong codes you enter your password again. After 10 in a row, codes are refused for 15 minutes.
+
+## If you lose your phone
+
+- **You have a backup code.** On the code screen choose **Lost your phone? Use a backup code**. Then open **Settings**, **Security**, turn two-factor sign-in off, and turn it on again with your new phone.
+- **You have no backup codes.** Ask an owner or admin of your organization. In **Settings**, **Members** they choose **Reset two-factor** next to your name. You are signed out everywhere, you get an email saying who did it, and you can sign in with your password and set it up again.
+
+Owners and admins should make sure it is really that person asking. An admin cannot reset an owner, and nobody can reset a person who also belongs to another organization.
+
+When nobody in the app can do it, for example for the only owner, whoever runs the installation can, from a checkout of the code that reaches its database:
+
+```sh
+DATABASE_URL=postgres://… bun --conditions=react-server scripts/reset-two-factor.ts name@company.com
+```
+
+## Good to know
+
+- **New backup codes.** **Get new backup codes** on the same page replaces the old ones.
+- **Google sign-in does not ask for this code.** It relies on your Google account, so turn on 2-Step Verification there. If you sign in both ways, protect both.
+- **API keys and connected AI assistants keep working.** A code is asked for only when a person signs in. Connecting a new AI assistant with your password does ask for it.
+- **For whoever runs the installation:** the phone keys and backup codes are encrypted with `BETTER_AUTH_SECRET`. If you change it, or restore a backup under a different one, nobody's codes work until you reset them with the command above.

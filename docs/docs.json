@@ -114,6 +114,7 @@
             "group": "Workspace",
             "pages": [
               "workspace/organizations",
+              "workspace/two-factor",
               "workspace/ai-provider",
               "workspace/sending-rules",
               "workspace/notifications"

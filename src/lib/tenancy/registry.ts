@@ -211,6 +211,7 @@ export const AUTH_TABLES: readonly string[] = [
   "sessions",
   "accounts",
   "verifications",
+  "two_factors",
   "organizations",
   "members",
   "invitations",

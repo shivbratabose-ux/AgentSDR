@@ -4,7 +4,7 @@ import { betterAuth } from "better-auth";
 import { APIError } from "better-auth/api";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
-import { jwt, organization } from "better-auth/plugins";
+import { jwt, organization, twoFactor } from "better-auth/plugins";
 import { cimd } from "@better-auth/cimd";
 import { fetchClientMetadataResource } from "@better-auth/cimd/node";
 import { mcp } from "@better-auth/mcp";
@@ -175,6 +175,12 @@ export const auth = betterAuth({
         ).catch((error) => console.error("[auth] invitation email failed:", error));
       },
     }),
+    // Two-factor sign-in for people who turned it on (Settings → Security).
+    // Kept before mcp(): both act on a password sign-in, in this order, and this
+    // one ends the session while the code is still owed, so mcp() never starts an
+    // AI assistant's authorization from a half-finished sign-in.
+    // It covers passwords only: Google sign-in relies on Google's own 2-step.
+    twoFactor({ issuer: "AgentSDR" }),
     // OAuth 2.1 for MCP clients (Claude, Claude Desktop, Claude Code): /api/mcp
     // is the protected resource, this app the authorization server. Signing
     // keys live in `jwks`; tokens, clients and consents in the oauth_* tables.

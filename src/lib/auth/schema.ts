@@ -32,6 +32,27 @@ export const users = pgTable("users", {
   image: text("image"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
+  /** Set once the person has proved their authenticator app works; from then on a password alone does not sign them in. */
+  twoFactorEnabled: boolean("two_factor_enabled").default(false).notNull(),
+});
+
+/**
+ * The twoFactor plugin's table: at most one authenticator app per person. The
+ * secret and the backup codes are encrypted with BETTER_AUTH_SECRET, so they
+ * cannot be read back under a different one. DDL: scripts/add-two-factor.ts.
+ */
+export const twoFactors = pgTable("two_factors", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: uuid("user_id")
+    .notNull()
+    .unique()
+    .references(() => users.id, { onDelete: "cascade" }),
+  secret: text("secret").notNull(),
+  backupCodes: text("backup_codes").notNull(),
+  /** False while setting up: scanned, but no code confirmed yet. */
+  verified: boolean("verified").default(true),
+  failedVerificationCount: integer("failed_verification_count").default(0),
+  lockedUntil: timestamp("locked_until", { withTimezone: true }),
 });
 
 export const sessions = pgTable(
@@ -363,6 +384,7 @@ export const authSchema = {
   sessions,
   accounts,
   verifications,
+  twoFactors,
   organizations,
   members,
   invitations,

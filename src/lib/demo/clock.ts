@@ -23,7 +23,7 @@ import { isDemoMode } from "./mode";
  */
 
 const DAY_MS = 86_400_000;
-const SKIP_TABLES = new Set(["sessions", "verifications", "accounts"]);
+const SKIP_TABLES = new Set(["sessions", "verifications", "accounts", "two_factors"]);
 const CHECK_EVERY_MS = 60 * 60 * 1000;
 
 type DemoClock = { organizationId: string; clock: Date };

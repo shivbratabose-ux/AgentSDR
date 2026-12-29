@@ -42,6 +42,7 @@ const OWNED_TABLES = [
   "sessions",
   "accounts",
   "verifications",
+  "two_factors",
   "organizations",
   "members",
   "invitations",
