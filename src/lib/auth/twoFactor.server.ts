@@ -1,10 +1,11 @@
 import "server-only";
 
-import { and, eq, isNotNull, like, ne, or, sql } from "drizzle-orm";
+import { and, eq, isNotNull, ne, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
+import { clearTwoFactor } from "./clearTwoFactor.server";
 import { AuthContextError, parseRoles, requirePermission, type OrgContext } from "./context";
 import { authEmail, sendAuthEmail } from "./email";
-import { accounts, members, sessions, twoFactors, users, verifications } from "./schema";
+import { accounts, members, users } from "./schema";
 import { RESET_REFUSALS, resetRefusal, type MemberTwoFactor, type TwoFactorStatus } from "./twoFactorRules";
 
 /** The person's own state, read from the database: the session cookie can be two minutes behind. */
@@ -41,29 +42,6 @@ export async function membersWithTwoFactor(ctx: OrgContext): Promise<MemberTwoFa
         otherOrganizations: row.others,
       }) === null,
   }));
-}
-
-/**
- * Turns two-factor sign-in off for someone who lost their phone, and ends
- * every session they have: the phone may still be signed in. They get in with
- * their password and can set it up again. Returns false when it was not on.
- */
-export async function clearTwoFactor(userId: string): Promise<boolean> {
-  return db.transaction(async (tx) => {
-    const cleared = await tx
-      .update(users)
-      .set({ twoFactorEnabled: false })
-      .where(and(eq(users.id, userId), eq(users.twoFactorEnabled, true)))
-      .returning({ id: users.id });
-    if (cleared.length === 0) return false;
-    await tx.delete(twoFactors).where(eq(twoFactors.userId, userId));
-    await tx.delete(sessions).where(eq(sessions.userId, userId));
-    // Sign-ins waiting for a code, and any remembered devices.
-    await tx
-      .delete(verifications)
-      .where(and(eq(verifications.value, userId), or(like(verifications.identifier, "2fa-%"), like(verifications.identifier, "trust-device-%"))));
-    return true;
-  });
 }
 
 /** An owner or admin resets a colleague. Null when they are not a member here; false when it was not on. */

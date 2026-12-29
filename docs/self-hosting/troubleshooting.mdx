@@ -98,9 +98,9 @@ Find the message you see, then follow cause and fix. Messages are quoted exactly
     **Fix:** Restore the original key. If it is lost, reconnect each integration. To change the key on purpose, re-encrypt with `bun run rotate:integration-credentials` (new key in `INTEGRATION_CREDENTIALS_KEY`, old in `LEGACY_INTEGRATION_CREDENTIALS_KEYS`).
   </Accordion>
   <Accordion title="Correct two-factor codes are refused for everyone">
-    **Cause:** `BETTER_AUTH_SECRET` differs from the one in use when people set up [two-factor sign-in](/workspace/two-factor), for example after restoring a backup on a new server. If only one person is affected, check that their phone sets its clock automatically.
+    **Check first:** The server's clock. Codes depend on the time, so a clock more than about 30 seconds wrong refuses all of them. Docker Desktop can drift after the computer sleeps; restarting it corrects that. If only one person is affected, check that their phone sets its time automatically.
 
-    **Fix:** Restore the original secret. If it is lost, run `scripts/reset-two-factor.ts` for each person.
+    **Otherwise:** `BETTER_AUTH_SECRET` differs from the one in use when people set up [two-factor sign-in](/workspace/two-factor), for example after restoring a backup on a new server. Restore the original secret. If it is lost, run `scripts/reset-two-factor.ts` for each person.
   </Accordion>
   <Accordion title="UNSUBSCRIBE_SECRET is not configured">
     **Cause:** Sending email builds a signed unsubscribe link and fails without the secret.

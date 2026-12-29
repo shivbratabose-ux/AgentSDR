@@ -26,7 +26,8 @@ const { base32 } = await import("@better-auth/utils/base32");
 const { db } = await import("@/lib/db");
 const { auth } = await import("@/lib/auth/server");
 const { requireOrgContext } = await import("@/lib/auth/context");
-const { clearTwoFactor, membersWithTwoFactor, resetMemberTwoFactor, twoFactorStatus } = await import("@/lib/auth/twoFactor.server");
+const { clearTwoFactor } = await import("@/lib/auth/clearTwoFactor.server");
+const { membersWithTwoFactor, resetMemberTwoFactor, twoFactorStatus } = await import("@/lib/auth/twoFactor.server");
 const { members, sessions, twoFactors, users, verifications } = await import("@/lib/auth/schema");
 
 let failures = 0;

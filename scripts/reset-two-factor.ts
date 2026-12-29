@@ -7,11 +7,12 @@
  *   bun --conditions=react-server scripts/reset-two-factor.ts name@company.com
  *
  * Whoever runs this must be sure who is asking. DATABASE_URL picks the
- * installation.
+ * installation; add DATABASE_SSL=disable for the bundled Compose database.
+ * Nothing else has to be set.
  */
 import { eq } from "drizzle-orm";
+import { clearTwoFactor } from "@/lib/auth/clearTwoFactor.server";
 import { users } from "@/lib/auth/schema";
-import { clearTwoFactor } from "@/lib/auth/twoFactor.server";
 import { db } from "@/lib/db";
 
 const email = process.argv[2]?.trim().toLowerCase();

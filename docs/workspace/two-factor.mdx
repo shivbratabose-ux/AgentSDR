@@ -43,6 +43,8 @@ When nobody in the app can do it, for example for the only owner, whoever runs t
 DATABASE_URL=postgres://… bun --conditions=react-server scripts/reset-two-factor.ts name@company.com
 ```
 
+Add `DATABASE_SSL=disable` in front for the database that comes with the bundled Docker Compose file.
+
 ## Good to know
 
 - **New backup codes.** **Get new backup codes** on the same page replaces the old ones.
