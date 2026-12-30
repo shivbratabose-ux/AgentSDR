@@ -291,6 +291,33 @@ await call(automationItem.DELETE, rep, itemPath, { method: "DELETE", params: { i
 check("deleting it keeps the tasks it added", (await tasksOf(quiet.record)).length >= 2 && (await tasksOf(quiet.record)).every((one) => one.automation_id === null) && (await listOf(rep)).length === 0);
 await rows(sql`delete from notifications`);
 
+// --- before a meeting -----------------------------------------------------------------------
+const briefRoute = await import("@/app/api/crm/records/[id]/brief/route");
+type Brief = import("@/lib/meetings/briefRules").MeetingBrief;
+await rows(sql`update inbox_thread_insights set summary = 'Wants LCL rates', open_points = '["Send LCL rates"]'::jsonb, summarized_at = now() where id = ${insight}`);
+await put("crm_conversation_messages", { conversation_id: asha.conversation, person_id: asha.person, channel: "email", account_ref: "sales@us.example", direction: "inbound", idempotency_key: key(), subject: "Rates", body_text: "Please send LCL rates", sent_at: minutes(-30) });
+await put("crm_record_tasks", { organization_id: orgA, crm_record_id: asha.record, title: "Prepare rates", due_at: minutes(60), status: "open" });
+const briefOf = (who: { cookie: string }, before = "") => call(briefRoute.GET, who, `/api/crm/records/${asha.record}/brief${before}`, { params: { id: asha.record } });
+const full = (await briefOf(rep)).body as unknown as Brief;
+const text = JSON.stringify(full);
+check("the brief has the lead, the emails, the last meeting, the tasks and an agenda", ["Delmar Freight Pvt Ltd", "Wants LCL rates", "Please send LCL rates", "They ship weekly.", "Prepare rates", "Say where this stands: Send a quote", "Settle: Send LCL rates"].every((part) => text.includes(part)), full);
+check("…and each part links to its source", full.sections.length === 5 && full.sections.every((section) => section.source.href.startsWith("/crm/")));
+const earlier = (await briefOf(rep, `?before=${encodeURIComponent(old.toISOString())}`)).body as unknown as Brief;
+check("a meeting held later than this one is not called the last one", !JSON.stringify(earlier).includes("They ship weekly."));
+check("another organization gets nothing", (await briefOf(outsider)).status === 404);
+const soon = await put("crm_meetings", { organization_id: orgA, crm_record_id: asha.record, person_id: asha.person, provider: "google_calendar", provider_booking_uid: key(), start_at: minutes(20), end_at: minutes(50), status: "booked" });
+const sweep = (time: Date) => runInOrganization(orgA, () => sweepOrganization({ now: time, replies: false }));
+await sweep(minutes(-15));
+check("35 minutes before, nobody is told", (await bell(rep.id, "meeting_soon")).length === 0);
+await sweep(now); await sweep(now);
+const [reminder] = await bell(rep.id, "meeting_soon");
+check("within 30 minutes the lead's owner is told once, and it opens the brief", reminder?.href === `/crm/meetings?m=mt:${soon}` && (await bell(rep.id, "meeting_soon")).length === 1 && (await bell(owner.id, "meeting_soon")).length === 0, reminder);
+const { getMeetingLogEntry } = await import("@/lib/meetings/log");
+check("that link opens this meeting", (await runInOrganization(orgA, () => getMeetingLogEntry({ kind: "mt", id: soon }))).meetingId === soon);
+await rows(sql`update crm_meetings set status = 'cancelled' where id = ${soon}`);
+await sweep(now);
+check("cancelled, the reminder goes away", (await bell(rep.id, "meeting_soon")).length === 0);
+
 // --- end -------------------------------------------------------------------------------
 console.log(failures ? `${failures} FAILED` : "All passed");
 process.exit(failures ? 1 : 0);

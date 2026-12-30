@@ -7,6 +7,7 @@ import * as Modal from "@/components/alignui/modal";
 import { formatMeetingRange, MeetingOutcomeButtons } from "@/components/crm/ActionRowTools";
 import { cn } from "@/utils/cn";
 import { MeetingLinks, MeetingOutcomeChip, MeetingSourceIcon } from "./MeetingBits";
+import { MeetingBriefView } from "./MeetingBriefView";
 import { MeetingNotesView } from "./MeetingNotesView";
 import { entryTitle, needsOutcome, type MeetingLogAttendee, type MeetingLogEntry, type NotesState } from "./meetingLog";
 import { SOURCE_LABELS } from "./meetingView";
@@ -147,6 +148,8 @@ function PanelBody({ entry, loading, error, now, busy, notice, onRetry, onAnswer
             </div>
           )}
         </Section>
+
+        {lead && !ended && !cancelled && <Section title="Before the meeting"><MeetingBriefView key={lead.recordId} recordId={lead.recordId} startAt={entry.startAt} /></Section>}
 
         {(unanswered || entry.outcome || entry.answer || cancelled || entry.meetingUrl || entry.calendarUrl || recording?.shareUrl) && (
           <div className="flex flex-wrap items-center gap-3">

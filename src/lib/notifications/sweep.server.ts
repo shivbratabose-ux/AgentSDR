@@ -7,6 +7,7 @@ import { organizations } from "@/lib/auth/schema";
 import { channelRules } from "@/lib/channels/rules.server";
 import { waitingRequests } from "@/lib/crm/approvals.server";
 import { FOLLOW_UP_EVENT, followUpFromEventData, isFollowUpNoteCurrent } from "@/lib/crm/followUpNote";
+import { listCrmMeetingsAgenda } from "@/lib/crm/meetingsAgenda";
 import { responsibleMembers } from "@/lib/crm/responsible";
 import { crmEvents, crmRecords, crmSequenceRuns } from "@/lib/crm/schema";
 import { openTasksDueBy } from "@/lib/crm/tasks";
@@ -19,7 +20,7 @@ import { inOrg, runInOrganization } from "@/lib/tenancy/scope";
 import { waitingNotices } from "./approvals.server";
 import { noticeLeads, personName, type NoticeLead } from "./leads.server";
 import {
-  EMAIL_GAP_MINUTES, EMAIL_WINDOW_HOURS, NOTIFY_WINDOW_DAYS,
+  EMAIL_GAP_MINUTES, EMAIL_WINDOW_HOURS, MEETING_SOON_MINUTES, meetingSoonNotice, NOTIFY_WINDOW_DAYS,
   followUpDueNotice, notificationEmail, replyOverdueNotice, taskDueNotice,
   type NewNotice, type NotificationKind,
 } from "./rules";
@@ -113,6 +114,15 @@ async function overdueReplies(members: readonly Member[], now: Date): Promise<Du
   });
 }
 
+async function meetingsSoon(members: readonly Member[], now: Date): Promise<DueNotice[]> {
+  const meetings = (await listCrmMeetingsAgenda({ from: now, to: new Date(now.getTime() + MEETING_SOON_MINUTES * 60_000) })).filter((meeting) => meeting.status === "booked");
+  const leads = await noticeLeads(meetings.map((meeting) => meeting.recordId));
+  return meetings.flatMap((meeting) => {
+    const lead = leads.get(meeting.recordId);
+    return lead ? forDesk(deskOf(lead), members, now, meetingSoonNotice(meeting, lead)) : [];
+  });
+}
+
 async function approvalsWaiting(): Promise<DueNotice[]> {
   const requests = await waitingRequests();
   const since = new Map(requests.map((request) => [`approval:${request.id}`, request.createdAt]));
@@ -142,12 +152,12 @@ async function takeBack(unread: readonly Unread[], due: readonly DueNotice[]): P
 export async function sweepOrganization(options: { now?: Date; replies?: boolean } = {}): Promise<{ added: number; takenBack: number }> {
   const now = options.now ?? new Date();
   const replies = options.replies ?? true;
-  const kinds: NotificationKind[] = ["task_due", "follow_up_due", "approval_waiting", ...(replies ? ["reply_overdue" as const] : [])];
+  const kinds: NotificationKind[] = ["task_due", "follow_up_due", "approval_waiting", "meeting_soon", ...(replies ? ["reply_overdue" as const] : [])];
   // Read before what is due: a request made meanwhile is then not mistaken for one that is over.
   const unread = await unreadNotices(kinds);
   const members = await listOrgMembers();
   const due = (await Promise.all([
-    dueTasks(members, now), dueFollowUps(members, now), approvalsWaiting(), replies ? overdueReplies(members, now) : [],
+    dueTasks(members, now), dueFollowUps(members, now), approvalsWaiting(), meetingsSoon(members, now), replies ? overdueReplies(members, now) : [],
   ])).flat();
   const takenBack = await takeBack(unread, due);
   const from = now.getTime() - NOTIFY_WINDOW_DAYS * 86_400_000;

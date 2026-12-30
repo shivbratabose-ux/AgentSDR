@@ -53,7 +53,9 @@ export function briefingSections(today: Facts, timeZone: string, now: Date): Bri
     ({ title, lines: lines.slice(0, limit), more: Math.max(0, total - Math.min(lines.length, limit)) });
   return [
     cut("Today's plan", today.schedule.map((entry) => ({
-      text: `${time.format(new Date(entry.at))} ${entry.title}`, detail: who(entry), href: entry.href,
+      text: `${time.format(new Date(entry.at))} ${entry.title}`, detail: who(entry),
+      // A meeting opens on what to know before it.
+      href: entry.kind === "meeting" ? `/crm/meetings?m=mt:${entry.id.replace("meeting:", "")}` : entry.href,
     }))),
     cut("What needs you, most important first", today.items.map((item) => ({
       text: `${item.label}: ${who(item)}`,

@@ -5,10 +5,10 @@
  */
 import { parseBriefingSettings, type BriefingSettings } from "@/lib/briefing/settings";
 
-export const NOTIFICATION_KINDS = ["task_due", "follow_up_due", "reply_overdue", "approval_waiting", "approval_decided", "briefing", "automation"] as const;
+export const NOTIFICATION_KINDS = ["task_due", "follow_up_due", "reply_overdue", "approval_waiting", "approval_decided", "meeting_soon", "briefing", "automation"] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 /** The kinds with an on/off switch. The others come only to someone who asked for them, and are stopped where they were asked for. */
-export const SWITCHABLE_KINDS = ["task_due", "follow_up_due", "reply_overdue", "approval_waiting", "approval_decided"] as const satisfies readonly NotificationKind[];
+export const SWITCHABLE_KINDS = ["task_due", "follow_up_due", "reply_overdue", "approval_waiting", "approval_decided", "meeting_soon"] as const satisfies readonly NotificationKind[];
 export type SwitchableKind = (typeof SWITCHABLE_KINDS)[number];
 
 export const NOTIFICATION_KIND_INFO: Readonly<Record<SwitchableKind, { label: string; description: string }>> = {
@@ -17,6 +17,7 @@ export const NOTIFICATION_KIND_INFO: Readonly<Record<SwitchableKind, { label: st
   reply_overdue: { label: "Reply overdue", description: "An email from a lead you own has waited longer than your organization's reply time." },
   approval_waiting: { label: "Approval waiting", description: "Someone asks for a message to be approved before it is sent." },
   approval_decided: { label: "Decision on your message", description: "A message you sent for approval is approved, rejected or sent back." },
+  meeting_soon: { label: "Meeting soon", description: "A meeting with a lead you own starts within 30 minutes. Opens what to know before it." },
 };
 
 export function isSwitchableKind(value: unknown): value is SwitchableKind {
@@ -134,6 +135,13 @@ export function approvalDecidedNotice(
     return [`${decidedBy} approved your message to ${lead.name}, but it was not sent`, result.problem];
   })();
   return notice("approval_decided", `decision:${approval.id}`, title, body, recordHref(approval.recordId));
+}
+
+export const MEETING_SOON_MINUTES = 30;
+
+/** The start is part of the key, so a meeting moved to a new time is announced again. */
+export function meetingSoonNotice(meeting: { id: string; startAt: string; title: string | null }, lead: LeadLabel) {
+  return notice("meeting_soon", `meeting:${meeting.id}:${meeting.startAt}`, `Meeting soon: ${leadLine(lead)}`, meeting.title, `/crm/meetings?m=mt:${meeting.id}`);
 }
 
 /** How a run went; `null` when it failed. Counts only: the page shows who. */
