@@ -341,6 +341,13 @@ const synced = await inA(() => syncMailboxInbox(syncBox, { fetch: (async () => (
   gmailMessageId: key(), threadId: key(), fromEmail: EMAIL, fromName: NAME, toEmail: "sync@us.example", to: [], cc: [], replyTo: [], ccEmails: [], subject: NAME, bodyText: NAME, messageId: "<m@x>", inReplyTo: null, internalDate: now,
 }] })) as never }));
 check("mailbox sync stores nothing of a new mail from them, and moves on", synced.synced === 0 && !("error" in synced) && (await rows<{ last_history_id: string }>(sql`select last_history_id from outreach_mailboxes where id = ${syncBox}`))[0].last_history_id === "2", synced);
+const { handledOutlookMessages } = await import("@/lib/outreach/outlookInbox");
+const outlookBox = await put("outreach_mailboxes", { organization_id: orgA, email_address: "outlook@us.example", provider: "microsoft", last_history_id: "1", status: "connected" });
+const outlookId = key();
+await inA(() => syncMailboxInbox(outlookBox, { fetch: (async () => ({ newHistoryId: "2", messages: [{
+  gmailMessageId: outlookId, threadId: key(), fromEmail: EMAIL, fromName: NAME, toEmail: "outlook@us.example", to: [], cc: [], replyTo: [], ccEmails: [], subject: NAME, bodyText: NAME, messageId: "<o@x>", inReplyTo: null, internalDate: now,
+}] })) as never }));
+check("an Outlook mail from them is done with, so it is not fetched again", (await inA(() => handledOutlookMessages([outlookId], new Date(now.getTime() - 86_400_000), 10))).has(outlookId));
 check("still nothing after all of that", Object.keys(minus(await traces(), onlyB)).length === 0, minus(await traces(), onlyB));
 check("the other organization can still add them", !(await runInOrganization(orgB, () => isErased({ emails: [EMAIL], linkedin: [SLUG] }))));
 check("allowing an unknown address again says so", (await inA(() => allowAgain(asOwner, "nobody@x.example"))) === null);

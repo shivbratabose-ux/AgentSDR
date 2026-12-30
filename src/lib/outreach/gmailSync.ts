@@ -110,8 +110,15 @@ export async function syncMailboxInbox(mailboxId: string, options: SyncMailboxOp
         if (thread) msg.threadId = thread;
       }
       const result = await (options.ingest ?? ingestGmailReply)(mailbox.emailAddress, msg, log);
-      // The log below keeps the whole message, which an erased sender's must not be.
-      if ("erased" in result) continue;
+      if ("erased" in result) {
+        // Nothing of an erased sender is kept but the message's id: the
+        // Microsoft sync reads this log to know what it is done with.
+        await db.insert(inboundEvents).values({
+          organizationId: currentOrganizationId(), source, eventType: "inbound_message", title: null, status: "skipped", steps: [],
+          payload: { gmailMessageId: msg.gmailMessageId }, processed: true,
+        });
+        continue;
+      }
       log.finish(result.skipped ? "skipped" : "ok");
       await db.insert(inboundEvents).values({
         organizationId: currentOrganizationId(),
