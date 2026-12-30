@@ -108,7 +108,7 @@ function AutomationCard({ item, data, busy, open, onSwitch, onRun, onEdit, onDel
       <FramePanel className="space-y-4">
         <p className="text-paragraph-sm text-text-sub-600">
           {action.kind === "notify" ? `Tells ${item.owner.name}.` : `Adds the task “${action.title}”, ${action.dueInDays ? `due after ${action.dueInDays} ${action.dueInDays === 1 ? "day" : "days"}` : "due the same day"}, for ${action.assignTo === "me" ? item.owner.name : "each lead's owner"}.`}
-          {" "}{item.nextAt ? `Next: ${formatDate(item.nextAt)}.` : "It is off."}
+          {" "}{item.nextAt ? `Next: ${new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short", timeZone: data.timeZone }).format(new Date(item.nextAt))}.` : "It is off."}
         </p>
         <div className="flex flex-wrap gap-2">
           <Button.Root variant="neutral" mode="stroke" size="xsmall" disabled={busy} onClick={onRun}>Run now</Button.Root>
@@ -188,30 +188,30 @@ function AutomationForm({ start, isNew, data, busy, onSave, onCancel }: {
           </fieldset>
 
           <div className="grid gap-4 sm:grid-cols-3">
-            <Select label="Whose leads" value={scope.owner} onChange={(owner) => change({ scope: { ...scope, owner: owner as typeof scope.owner } })}>
+            <Field label="Whose leads"><Select ariaLabel="Whose leads" value={scope.owner} onChange={(owner) => change({ scope: { ...scope, owner: owner as typeof scope.owner } })}>
               <SelectOption value="mine">Mine</SelectOption><SelectOption value="nobody">Without an owner</SelectOption><SelectOption value="anyone">Everyone&apos;s</SelectOption>
-            </Select>
-            <Select label="In stage" value={scope.stageId ?? "any"} onChange={(stageId) => change({ scope: { ...scope, stageId: stageId === "any" ? null : stageId } })}>
+            </Select></Field>
+            <Field label="In stage"><Select ariaLabel="In stage" value={scope.stageId ?? "any"} onChange={(stageId) => change({ scope: { ...scope, stageId: stageId === "any" ? null : stageId } })}>
               <SelectOption value="any">Every stage</SelectOption>
               {data.stages.map((stage) => <SelectOption key={stage.id} value={stage.id}>{stage.label}</SelectOption>)}
-            </Select>
+            </Select></Field>
             <Field label="Days without contact" htmlFor="automation-quiet" description="0 finds them however recent.">
               <input id="automation-quiet" type="number" min={0} max={AUTOMATION_LIMITS.quietDays} className={fieldClass} value={scope.quietDays} onChange={(event) => change({ scope: { ...scope, quietDays: number(event.target.value) } })} />
             </Field>
           </div>
 
           <div className="space-y-4">
-            <Select label="Then" value={action.kind} onChange={(kind) => change({ action: kind === "task" ? { kind: "task", title: "Call them", dueInDays: 0, assignTo: "me" } : { kind: "notify" } })}>
+            <Field label="Then"><Select ariaLabel="Then" value={action.kind} onChange={(kind) => change({ action: kind === "task" ? { kind: "task", title: "Call them", dueInDays: 0, assignTo: "me" } : { kind: "notify" } })}>
               <SelectOption value="notify">Tell me how many there are</SelectOption><SelectOption value="task">Add a task to each lead</SelectOption>
-            </Select>
+            </Select></Field>
             {action.kind === "task" && <>
               <Field label="Task" htmlFor="automation-task" description={`A lead gets it again after ${againAfterDays(scope)} days at the earliest, and never while the last one is open.`}>
                 <input id="automation-task" required maxLength={AUTOMATION_LIMITS.title} className={fieldClass} value={action.title} onChange={(event) => change({ action: { ...action, title: event.target.value } })} />
               </Field>
               <div className="grid gap-4 sm:grid-cols-3">
-                <Select label="For" value={action.assignTo} onChange={(assignTo) => change({ action: { ...action, assignTo: assignTo as typeof action.assignTo } })}>
+                <Field label="For"><Select ariaLabel="For" value={action.assignTo} onChange={(assignTo) => change({ action: { ...action, assignTo: assignTo as typeof action.assignTo } })}>
                   <SelectOption value="me">Me</SelectOption><SelectOption value="lead_owner">The lead&apos;s owner</SelectOption>
-                </Select>
+                </Select></Field>
                 <Field label="Due after days" htmlFor="automation-due"><input id="automation-due" type="number" min={0} max={AUTOMATION_LIMITS.dueInDays} className={fieldClass} value={action.dueInDays} onChange={(event) => change({ action: { ...action, dueInDays: number(event.target.value) } })} /></Field>
                 <Field label="At most each time" htmlFor="automation-max"><input id="automation-max" type="number" min={1} max={AUTOMATION_LIMITS.maxLeads} className={fieldClass} value={input.maxLeads} onChange={(event) => change({ maxLeads: number(event.target.value) })} /></Field>
               </div>

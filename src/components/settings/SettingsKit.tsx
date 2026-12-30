@@ -71,12 +71,15 @@ export function FieldRow({
   className?: string;
 }) {
   return (
-    <div className={cn("flex flex-col gap-3 py-4 first:pt-0 last:pb-0 sm:flex-row sm:items-start sm:justify-between sm:gap-8", className)}>
-      <div className="min-w-0 sm:max-w-sm">
-        <label htmlFor={htmlFor} className="text-label-sm text-text-strong-950">{label}</label>
-        {description && <div className="mt-1 text-paragraph-xs text-text-sub-600">{description}</div>}
+    // By the width of the row, not of the window: Settings has two menus beside it.
+    <div className={cn("@container py-4 first:pt-0 last:pb-0", className)}>
+      <div className="flex flex-col gap-3 @xl:flex-row @xl:items-start @xl:justify-between @xl:gap-8">
+        <div className="min-w-0 @xl:max-w-sm">
+          <label htmlFor={htmlFor} className="text-label-sm text-text-strong-950">{label}</label>
+          {description && <div className="mt-1 text-paragraph-xs text-text-sub-600">{description}</div>}
+        </div>
+        <div className="flex min-w-0 flex-col @xl:w-80 @xl:shrink-0 @xl:items-end @xl:text-right">{children}</div>
       </div>
-      <div className="flex min-w-0 flex-col sm:w-80 sm:shrink-0 sm:items-end sm:text-right">{children}</div>
     </div>
   );
 }
