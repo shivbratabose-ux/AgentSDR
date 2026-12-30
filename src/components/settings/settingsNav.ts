@@ -3,6 +3,7 @@ import {
   RiBuilding2Line,
   RiCalendarLine,
   RiCpuLine,
+  RiDeleteBin2Line,
   RiEditLine,
   RiEqualizerLine,
   RiFocus3Line,
@@ -47,6 +48,7 @@ export const SETTINGS_NAV: { label: string; items: SettingsNavItem[] }[] = [
       { href: "/settings/teams", label: "Teams", icon: RiTeamLine },
       { href: "/settings/api-keys", label: "API keys", icon: RiKey2Line },
       { href: "/settings/ai-assistants", label: "AI assistants", icon: RiRobot2Line },
+      { href: "/settings/privacy", label: "Data and privacy", icon: RiDeleteBin2Line },
     ],
   },
   // Each channel is one row here; its pages — the connected accounts, the

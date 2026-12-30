@@ -3,6 +3,7 @@ import "server-only";
 import { and, asc, desc, eq, gt, ilike, inArray, isNull, like, notLike, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { crmPipelines, crmRecords } from "@/lib/crm/schema";
+import { isErased } from "@/lib/privacy/erased.server";
 import { inOrg, runInOrganization } from "@/lib/tenancy/scope";
 import type { CrmExecutor } from "@/lib/crm/repository";
 import { companies, people } from "@/lib/leads/schema";
@@ -410,6 +411,11 @@ async function ingestMessageEvent(
     return "skipped";
   }
 
+  if (await isErased({ phones: [event.counterpartyPhone] })) {
+    log.info("This number's owner was erased at their request — not stored");
+    return "skipped";
+  }
+
   const chat = await upsertWhatsappChat({
     accountId: account.id,
     unipileChatId: event.unipileChatId,
@@ -548,6 +554,7 @@ async function ingestStationMessage(account: WhatsappAccountRow, stationId: stri
   if (await findMessageByUnipileId(key)) return false;
 
   const { unipileChatId, phone } = stationChatKey(event);
+  if (await isErased({ phones: [phone] })) return false;
   const chat = await upsertWhatsappChat({ accountId: account.id, unipileChatId, providerId: unipileChatId, phone, name: event.chatName });
   const sentAt = new Date(event.sentAt);
   const raw: Record<string, unknown> = { source: "station", stationId, providerMessageId: event.providerMessageId, chatJid: event.chatJid, ...(event.kind ? { kind: event.kind } : {}) };
@@ -828,6 +835,7 @@ export async function backfillWhatsappAccount(accountId: string): Promise<Backfi
 }
 
 async function backfillChat(account: WhatsappAccountRow, chat: NonNullable<ReturnType<typeof mapUnipileChat>>): Promise<number> {
+  if (await isErased({ phones: [chat.phone] })) return 0;
   const row = await upsertWhatsappChat({
     accountId: account.id,
     unipileChatId: chat.unipileChatId,

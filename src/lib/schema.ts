@@ -40,6 +40,9 @@ export * from "./writing/schema";
 // What each person was told, and what they want to be told (src/lib/notifications/).
 export * from "./notifications/schema";
 
+// Data and privacy: how long data is kept, and who was erased (src/lib/privacy/).
+export * from "./privacy/schema";
+
 // Better Auth: users, sessions, accounts, verifications, organizations,
 // members, invitations, teams, team_members.
 export * from "./auth/schema";

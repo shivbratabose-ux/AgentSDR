@@ -1,6 +1,7 @@
 import { connectionForWebhook, fathomCredentialsOf, orgInternalDomains } from "@/lib/meetings/connections";
 import { parseFathomMeeting, verifyStandardWebhook, type FathomMeeting } from "@/lib/meetings/fathomRules";
 import { processRecording, upsertRecording } from "@/lib/meetings/recordings";
+import { isErased } from "@/lib/privacy/erased.server";
 import { runInOrganization } from "@/lib/tenancy/scope";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -57,7 +58,7 @@ export async function POST(request: Request) {
   try {
     const result = await runInOrganization(connection.organizationId, async () => {
       const parsed = parseFathomMeeting(meeting, { internalDomains: await orgInternalDomains() });
-      if (!parsed) return { ignored: true as const };
+      if (!parsed || (await isErased({ emails: parsed.externalEmails }))) return { ignored: true as const };
       const recordingId = await upsertRecording(connection, parsed);
       return { ignored: false as const, recordingId, outcome: await processRecording(recordingId) };
     });

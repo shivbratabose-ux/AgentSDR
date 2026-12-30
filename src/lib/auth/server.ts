@@ -14,6 +14,8 @@ import { authCookiePrefix } from "./cookiePrefix";
 import { authEmail, sendAuthEmail } from "./email";
 import { ac, roles } from "./permissions";
 import { authSchema, members } from "./schema";
+import { accountDeletionBlockers } from "@/lib/privacy/account.server";
+import { BLOCKER_LABELS } from "@/lib/privacy/rules";
 import { mayCreateAccount, mayCreateOrganization } from "./signup";
 import { MCP_SCOPES } from "@/lib/publicApi/scopes";
 import {
@@ -128,6 +130,18 @@ export const auth = betterAuth({
     cookieCache: { enabled: true, maxAge: 2 * 60 },
   },
 
+  user: {
+    // Settings → Security. Better Auth asks for the password (or, for Google
+    // accounts, a recent sign-in); the person's own rows go with them.
+    deleteUser: {
+      enabled: true,
+      beforeDelete: async (user) => {
+        const [blocker] = await accountDeletionBlockers(user.id);
+        if (blocker) throw new APIError("BAD_REQUEST", { message: BLOCKER_LABELS[blocker.reason](blocker.organizationName) });
+      },
+    },
+  },
+
   databaseHooks: {
     user: {
       create: {
@@ -159,6 +173,8 @@ export const auth = betterAuth({
       ac,
       roles,
       teams: { enabled: true },
+      // Its own route deletes the organization's data first (src/lib/privacy/deletion.server.ts).
+      disableOrganizationDeletion: true,
       allowUserToCreateOrganization: (user) => mayCreateOrganization(user.id),
       invitationExpiresIn: 7 * 24 * 60 * 60,
       cancelPendingInvitationsOnReInvite: true,

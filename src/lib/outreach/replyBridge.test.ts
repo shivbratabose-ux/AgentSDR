@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createStepLogger } from "@/lib/debugLog";
 import { toInboundMessage } from "./graphRules";
-import { ingestGmailReply, looksLikeBounceNotification, parseBouncedRecipient } from "./replyBridge";
+import { ingestGmailReply as ingestReply, looksLikeBounceNotification, parseBouncedRecipient } from "./replyBridge";
+
+/** Nobody erased, unless the test says so (that list is in the database). */
+const ingestGmailReply = (...[mailbox, msg, log, options]: Parameters<typeof ingestReply>) =>
+  ingestReply(mailbox, msg, log, { isErased: async () => false, ...options });
 
 test("Gmail warm-up mail is ignored before Master Inbox and CRM ingestion", async () => {
   let stored = false;
@@ -66,6 +70,20 @@ test("unknown Gmail senders are stored in Master Inbox without creating CRM work
   assert.deepEqual(result, { leadId: "inbox-contact-1", skipped: false });
   assert.equal(storedMessageKey, "gmail:sender@example.com:first-contact-message");
   assert.match(log.steps.map((step) => step.message).join("\n"), /kept in Master Inbox without creating CRM work/);
+});
+
+test("mail from someone who was erased is not stored anywhere", async () => {
+  const log = createStepLogger();
+  const result = await ingestGmailReply("sender@example.com", {
+    gmailMessageId: "erased-message", threadId: "erased-thread", fromEmail: "gone@example.net", fromName: "Gone",
+    toEmail: "sender@example.com", to: [], cc: [], replyTo: [], ccEmails: [], subject: "Hello again", bodyText: "It is me.",
+    messageId: "<erased-message@example.net>", inReplyTo: null, internalDate: new Date("2026-09-02T00:00:00.000Z"),
+  }, log, {
+    isErased: async (email) => email === "gone@example.net",
+    storeInMasterInbox: async () => { throw new Error("must not be stored"); },
+  });
+  assert.deepEqual(result, { leadId: null, skipped: true });
+  assert.doesNotMatch(JSON.stringify(log.steps), /gone@/);
 });
 
 test("a retried unknown Gmail message remains inbox-only and is reported as skipped", async () => {

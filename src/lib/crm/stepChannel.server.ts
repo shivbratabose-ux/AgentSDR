@@ -16,7 +16,8 @@ import {
   leads as linkedinLeads,
   linkedInAccounts,
 } from "@/lib/linkedin/schema";
-import { mailboxes, outreachCampaigns, outreachEmails, outreachLeads, suppressionList } from "@/lib/outreach/schema";
+import { mailboxes, outreachCampaigns, outreachEmails, outreachLeads } from "@/lib/outreach/schema";
+import { suppressedAmong } from "@/lib/outreach/suppression";
 import { inOrg } from "@/lib/tenancy/scope";
 import { upsertConversationInTransaction, type CrmConversation } from "./conversations";
 import { backfillOutreachHistoryInTransaction } from "./outreachHistory";
@@ -84,13 +85,10 @@ async function emailFacts(tx: CrmTransaction, record: RecordRef): Promise<StepCh
     .orderBy(sql`${outreachEmails.sentAt} DESC NULLS LAST`)
     .limit(1);
   const connected = await connectedMailboxes(tx, conversations.map((conversation) => conversation.accountRef));
-  const [suppressed] = address
-    ? await tx.select({ email: suppressionList.email }).from(suppressionList)
-      .where(and(inOrg(suppressionList), eq(suppressionList.email, address))).limit(1)
-    : [];
+  const suppressed = address ? await suppressedAmong([address], tx) : new Set();
   return {
     address,
-    suppressed: Boolean(suppressed),
+    suppressed: suppressed.size > 0,
     doNotContact: address ? await isEmailDoNotContact(tx, address) : false,
     conversations: conversations.map((conversation): OtherConversationFact => ({
       id: conversation.id,

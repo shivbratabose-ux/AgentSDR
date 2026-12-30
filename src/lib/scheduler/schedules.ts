@@ -130,7 +130,7 @@ export const PLATFORM_JOBS: readonly PlatformJob[] = [
     name: "history-prune",
     schedule: dailyAt("00:00", "UTC"),
     enabled: true,
-    description: "Prune LinkedIn job history and old scheduler claims",
+    description: "Prune LinkedIn job history and old scheduler claims; delete what organizations chose not to keep",
   },
 ];
 

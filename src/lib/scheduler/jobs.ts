@@ -13,6 +13,7 @@ import { runDueFollowUpDrafts } from "@/lib/crm/dueFollowUpDrafts";
 import { closeFinishedQuietRecords } from "@/lib/crm/finishedClose";
 import { runMeetingSync } from "@/lib/meetings/calendarSync";
 import { pruneNotifications } from "@/lib/notifications/store.server";
+import { runRetention } from "@/lib/privacy/retention.server";
 import { runNotifications } from "@/lib/notifications/sweep.server";
 import { rescoreAllLeads, scoreStaleLeads } from "@/lib/scoring/jobs.server";
 import { syncOutlookInboxes } from "@/lib/outreach/outlookInbox";
@@ -98,7 +99,8 @@ export async function startPlatformJob(name: PlatformJobName): Promise<StartedJo
       await pruneJobHistory();
       const prunedClaims = await pruneClaims();
       const prunedNotifications = await pruneNotifications();
-      return { body: { ok: true, prunedClaims, prunedNotifications }, done: finished };
+      const retention = await runRetention();
+      return { body: { ok: true, prunedClaims, prunedNotifications, retention }, done: finished };
     }
   }
 }

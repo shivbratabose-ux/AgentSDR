@@ -1,0 +1,86 @@
+---
+title: "Data and privacy"
+description: "Copy or erase what you hold about a person, decide how long data is kept, and delete an account or an organization."
+icon: "trash-2"
+---
+
+Open **Settings → Data and privacy**. Owners and admins see it.
+
+## When someone asks about their data
+
+Find the person by name, email or LinkedIn link. Then:
+
+- **Download copy** gives you a ZIP of everything held about them, as
+  spreadsheets. Shared meetings can name other people, so check it before you
+  send it on.
+- **Erase** deletes their details, messages, calls, meetings, deals and tasks
+  for good. You type their email address to confirm.
+
+Erasing also takes their email address and LinkedIn link out of other people's
+messages, notes and table rows, where it leaves `[removed]`. AgentSDR refuses
+to erase someone while a message to them is being sent or a call is running;
+wait a minute and try again.
+
+### They stay out
+
+An erased person can't be imported, found by a search, or contacted again. New
+mail, LinkedIn and WhatsApp messages from them are left in the real mailbox or
+app and not stored in AgentSDR. To recognise them, AgentSDR keeps a one-way
+code made from their email address, LinkedIn profile and phone number, not the
+details themselves.
+
+If you need to add them again, use **Let someone back in**. Someone who had
+opted out of contact stays opted out.
+
+### What erasing does not reach
+
+- The mail in your real mailbox, and chats in LinkedIn and WhatsApp. Delete
+  those there.
+- Their name written inside somebody else's message or note. A name alone is
+  not looked for.
+- Mail that other people send you later and that mentions them.
+- Services you connected, such as a CRM, an enrichment provider or an AI
+  provider. Ask each of them.
+- Backups. See below.
+
+## Keep data for
+
+Everything is kept until you set a period. The daily clean-up then deletes what
+is older.
+
+| Setting | What goes | Shortest |
+| --- | --- | --- |
+| Quiet leads | People with no contact in either direction for that long | 3 months |
+| Call recordings | Sound, transcripts and AI notes; the call stays in the history | 1 month |
+| Technical records | Raw copies of incoming deliveries and look-ups | 7 days |
+
+Customers, and anyone with an open task, a planned follow-up, a running
+campaign or a meeting ahead, are never treated as quiet. Before you save a
+shorter period you see how many people and recordings it covers today. At most
+200 people go per day, so you have time to notice a mistake.
+
+People removed this way can come back if you import them again, unless they had
+opted out.
+
+## Copy everything
+
+**Download everything** makes a ZIP of the organization's leads, deals,
+messages, meetings and settings. Passwords, keys, connected accounts and call
+sound files are not in it.
+
+## Delete an account or an organization
+
+- **Your own account:** Settings → Security → **Delete my account**. The
+  organization's data stays. If you are its only owner, make someone else an
+  owner first.
+- **The organization:** at the bottom of Data and privacy, for owners. You type
+  its name and your password. Everything in it is deleted; people keep their
+  sign-in. The first organization on an installation runs it, so it can only be
+  deleted last. Disconnect your mailboxes and other accounts first if you also
+  want AgentSDR's access withdrawn at Google, Microsoft or LinkedIn.
+
+## Backups
+
+The Docker setup keeps 14 days of backups. Erased people stay in the older ones
+until those are replaced. If you restore a backup, erase them again.
+Copies you made elsewhere are yours to delete.

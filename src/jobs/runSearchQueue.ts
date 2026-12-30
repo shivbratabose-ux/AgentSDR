@@ -3,7 +3,8 @@ import { and, asc, eq, inArray, ne, count as sqlCount } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { jobRuns, linkedInAccounts, searchBatches, searchQueries, searchResults } from "@/lib/linkedin/schema";
 import { searchLinkedIn } from "@/services/unipile.service";
-import { inferLinkedinApi, normalizeLinkedinSourceIdentifier, type LinkedinApiHint } from "@/lib/leads/identity";
+import { inferLinkedinApi, linkedinLookupIdentifier, normalizeLinkedinSlug, normalizeLinkedinSourceIdentifier, type LinkedinApiHint } from "@/lib/leads/identity";
+import { erasedAmong } from "@/lib/privacy/erased.server";
 import { getSearchUsage } from "@/lib/linkedin/searchLeadLimit";
 import { incrementSearchLeadsToday } from "@/lib/linkedin/searchLeadLimit.server";
 import { selectBestAccount } from "@/lib/linkedin/searchAccountPicker";
@@ -133,7 +134,12 @@ const runOneQuery = async (
       }
 
       const items = (result.items ?? []) as RawItem[];
-      const mapped = mapResults(queryId, items, inferLinkedinApi(url));
+      const found = mapResults(queryId, items, inferLinkedinApi(url));
+      const erased = await erasedAmong({
+        linkedin: found.map((item) => normalizeLinkedinSlug(item.linkedinUrl)),
+        linkedinIds: found.map((item) => linkedinLookupIdentifier(item.linkedinUrl)),
+      });
+      const mapped = found.filter((item) => !erased.has(normalizeLinkedinSlug(item.linkedinUrl) ?? "") && !erased.has(linkedinLookupIdentifier(item.linkedinUrl) ?? ""));
       if (mapped.length > 0) {
         await db.insert(searchResults).values(mapped).onConflictDoNothing();
       }

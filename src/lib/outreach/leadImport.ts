@@ -5,8 +5,10 @@ import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { importRuns, people } from "@/lib/leads/schema";
 import { upsertPerson, withLeadTransaction } from "@/lib/leads/records";
-import { normalizeEmail } from "@/lib/leads/identity";
-import { outreachCampaigns, outreachLeads, suppressionList, type OutreachLeadReplyThread } from "./schema";
+import { normalizeEmail, normalizeLinkedinSlug } from "@/lib/leads/identity";
+import { outreachCampaigns, outreachLeads, type OutreachLeadReplyThread } from "./schema";
+import { suppressedAmong } from "./suppression";
+import { erasedAmong } from "@/lib/privacy/erased.server";
 import { currentOrganizationId, inOrg } from "@/lib/tenancy/scope";
 import { leadsInOrg } from "./orgScope";
 
@@ -301,11 +303,7 @@ export async function importRowsForCampaign(
   if (!campaign) return { error: "Campaign not found" };
 
   const emails = rows.map((r) => r.email);
-  const suppressed = new Set(
-    (await db.select({ email: suppressionList.email }).from(suppressionList).where(and(inOrg(suppressionList), inArray(suppressionList.email, emails)))).map(
-      (r) => r.email,
-    ),
-  );
+  const suppressed = await suppressedAmong(emails);
   const existing = new Set(
     (
       await db
@@ -315,6 +313,12 @@ export async function importRowsForCampaign(
         .where(and(leadsInOrg(), inOrg(people), eq(outreachLeads.campaignId, campaignId), inArray(people.email, emails)))
     ).flatMap((r) => (r.email ? [r.email] : [])),
   );
+
+  const erasedProfiles = await erasedAmong({ linkedin: rows.map((row) => normalizeLinkedinSlug(row.linkedinUrl)) });
+  for (const row of rows) {
+    // Known by their LinkedIn page alone: the same as having asked not to be emailed.
+    if (erasedProfiles.has(normalizeLinkedinSlug(row.linkedinUrl) ?? "")) suppressed.add(row.email);
+  }
 
   const { workItems, imported, skippedSuppressed, skippedDuplicate, failed } =
     planEmailCampaignImport(rows, suppressed, existing, run.firstRow);

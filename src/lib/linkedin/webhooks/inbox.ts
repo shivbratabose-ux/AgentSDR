@@ -1,7 +1,8 @@
-import { createHash } from "crypto";
+import { createHash, randomUUID } from "crypto";
 import { and, asc, eq, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { webhookEvents, type WebhookEvent } from "@/lib/linkedin/schema";
+import { isErased } from "@/lib/privacy/erased.server";
 import { currentOrganizationId, inOrg } from "@/lib/tenancy/scope";
 
 export const WEBHOOK_PROCESSING_LEASE_MS = 5 * 60 * 1000;
@@ -55,6 +56,13 @@ export type WebhookEventInsert = Pick<
   "event" | "accountType" | "accountId" | "senderId" | "chatId" | "messageText" | "rawBody"
 >;
 
+/** Who a delivery is from or to: provider ids, and the number inside a WhatsApp one ("919800000000@s.whatsapp.net"). */
+export function webhookIdentities(body: WebhookBody, senderId: string | null | undefined): { linkedinIds: string[]; phones: string[] } {
+  const attendees = Array.isArray(body.attendees) ? (body.attendees as Record<string, unknown>[]) : [];
+  const ids = [senderId, ...attendees.map((attendee) => attendee?.attendee_provider_id)].flatMap((value) => nonEmptyString(value) ?? []);
+  return { linkedinIds: ids, phones: ids.flatMap((value) => /^(\d{8,15})@s\.whatsapp\.net$/.exec(value)?.slice(1) ?? []).map((digits) => `+${digits}`) };
+}
+
 /**
  * Records a delivery and claims it for processing; `claimed` is false for a
  * retry of a delivery already recorded. `providerEventKey` overrides the
@@ -68,6 +76,10 @@ export async function beginWebhookDelivery(
 ): Promise<{ event: WebhookEvent; claimed: boolean }> {
   const providerEventKey = options.providerEventKey ?? linkedinWebhookEventKey(body);
   const now = new Date();
+  // An erased person's message is not even recorded: to the caller, a delivery already dealt with.
+  if (await isErased(webhookIdentities(body, values.senderId))) {
+    return { event: { ...values, id: randomUUID(), providerEventKey, processingStatus: "skipped" } as WebhookEvent, claimed: false };
+  }
   const [inserted] = await db
     .insert(webhookEvents)
     .values({

@@ -48,6 +48,7 @@ import { CallApiError, expireStaleCalls, toCallDetail, toCallSummary } from "./s
 import { nextContactCallState, stateOf } from "./contactCallStatus";
 import { crmStageForPeople } from "./leadStage";
 import { syncCallFollowUpSafely } from "./crmFollowUp";
+import { assertNotErased } from "@/lib/privacy/erased.server";
 import { currentOrganizationId, inOrg } from "@/lib/tenancy/scope";
 
 /**
@@ -438,6 +439,7 @@ export async function findOrCreateContactPerson(
       source,
     });
   }
+  await assertNotErased({ phones: [input.phone] }, tx);
   return createProvisionalPerson(tx, {
     fullName: input.fullName,
     title: input.title,

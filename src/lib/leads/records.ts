@@ -8,6 +8,7 @@ import { personProfile } from "./variables";
 import { crmProjectionForPeople } from "@/lib/crm/queries";
 import { crmClassifications, crmRecords } from "@/lib/crm/schema";
 import { leadScores } from "@/lib/scoring/schema";
+import { assertNotErased } from "@/lib/privacy/erased.server";
 import { currentOrganizationId, inOrg } from "@/lib/tenancy/scope";
 
 export type LeadTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -107,6 +108,12 @@ async function lockIdentities(tx: LeadExecutor, identities: string[]) {
   for (const identity of [...new Set(identities)].sort()) {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`${organizationId}:${identity}`}, 0))`);
   }
+}
+
+/** Holds off any import of this person until the transaction ends. */
+export async function lockPersonIdentities(tx: LeadExecutor, identity: { email: string | null; linkedinUrl: string | null }) {
+  const email = normalizeEmail(identity.email);
+  await lockIdentities(tx, [email ? `person:email:${email}` : "", identity.linkedinUrl ? `person:linkedin:${identity.linkedinUrl}` : ""].filter(Boolean));
 }
 
 export async function upsertCompany(
@@ -214,6 +221,7 @@ export async function upsertPerson(tx: LeadExecutor, input: CanonicalPersonInput
   };
 
   if (existing) {
+    await assertNotErased({ emails: [existing.email ? null : email], linkedin: [existing.linkedinUrl ? null : linkedinUrl] }, tx);
     const [updated] = await tx
       .update(people)
       .set({
@@ -235,6 +243,7 @@ export async function upsertPerson(tx: LeadExecutor, input: CanonicalPersonInput
     return updated;
   }
 
+  await assertNotErased({ emails: [email], linkedin: [linkedinUrl] }, tx);
   const [created] = await tx.insert(people).values({ organizationId: currentOrganizationId(), ...next, source: input.source }).returning();
   context?.personCache?.set(created.id, created);
   return created;
@@ -296,6 +305,7 @@ export async function enrichPersonById(tx: LeadExecutor, personId: string, input
         linkedinUrl ? eq(people.linkedinUrl, linkedinUrl) : undefined,
       ),
     ));
+    await assertNotErased({ emails: [incomingEmail], linkedin: [incomingLinkedinUrl] }, tx);
     const ids = new Set(otherMatches.map((row) => row.id));
     if (ids.size > 1) throw new Error("The discovered email and LinkedIn profile belong to different people; merge them before continuing");
     if (otherMatches[0]) {

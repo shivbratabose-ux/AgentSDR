@@ -285,7 +285,7 @@ async function main() {
       sentAt: new Date().toISOString(),
     },
   });
-  const resolved = await resolveCrmIdentityException({ id: quarantined.id, status: "resolved", personId: linkedinFlow.person.id });
+  const resolved = await resolveCrmIdentityException({ id: quarantined!.id, status: "resolved", personId: linkedinFlow.person.id });
   assert.equal(resolved.status, "resolved");
   assert.equal(resolved.resolvedPersonId, linkedinFlow.person.id);
   const [replayedIdentityMessage] = await db.select().from(crmConversationMessages)

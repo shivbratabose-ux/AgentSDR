@@ -1,6 +1,8 @@
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
+import { normalizeEmail, normalizeLinkedinSlug } from "@/lib/leads/identity";
 import { people } from "@/lib/leads/schema";
+import { isErased } from "@/lib/privacy/erased.server";
 import { CrmConflictError, CrmNotFoundError } from "./repository";
 import { crmIdentityExceptions, type CrmChannel } from "./schema";
 import { ingestInboundReplyInTransaction, type IngestInboundReplyInput } from "./conversations";
@@ -113,6 +115,9 @@ export async function quarantineCrmIdentity(input: {
   reason: string;
   payload: Record<string, unknown>;
 }) {
+  const identity = input.identityValue;
+  // Waiting for review would keep the message of someone who was erased.
+  if (await isErased({ emails: [normalizeEmail(identity)], linkedin: [normalizeLinkedinSlug(identity)], linkedinIds: [identity] })) return null;
   const [row] = await db.insert(crmIdentityExceptions).values({
     organizationId: currentOrganizationId(),
     channel: input.channel,

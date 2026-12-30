@@ -2,8 +2,10 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { gridColumns, gridRows, gridTables } from "@/lib/grid/schema";
 import { campaigns as linkedinCampaigns, leads as linkedinLeads } from "@/lib/linkedin/schema";
-import { outreachCampaigns, outreachLeads, suppressionList } from "@/lib/outreach/schema";
-import { inferLinkedinApi, linkedinSourceIdentityKey, normalizeEmail, normalizeLinkedinSourceIdentifier } from "./identity";
+import { outreachCampaigns, outreachLeads } from "@/lib/outreach/schema";
+import { assertNotErased } from "@/lib/privacy/erased.server";
+import { suppressedAmong } from "@/lib/outreach/suppression";
+import { inferLinkedinApi, linkedinLookupIdentifier, linkedinSourceIdentityKey, normalizeEmail, normalizeLinkedinSlug, normalizeLinkedinSourceIdentifier } from "./identity";
 import { importRuns } from "./schema";
 import { createProvisionalPerson, enrichPersonById, upsertPerson, withLeadTransaction } from "./records";
 import { currentOrganizationId, inOrg } from "@/lib/tenancy/scope";
@@ -151,7 +153,7 @@ export async function createCampaignFromGrid(input: CreateGridCampaignInput) {
     }
 
     const suppressed = input.channel === "email"
-      ? new Set((await tx.select({ email: suppressionList.email }).from(suppressionList).where(and(inOrg(suppressionList), inArray(suppressionList.email, prepared.map((item) => item.person.email!))))).map((item) => item.email))
+      ? await suppressedAmong(prepared.map((item) => item.person.email!), tx)
       : new Set<string>();
     let created = 0;
     for (const item of prepared) {
@@ -173,6 +175,7 @@ export async function createCampaignFromGrid(input: CreateGridCampaignInput) {
           // The Person and all uploaded profile data exist immediately. Only
           // the unverified LinkedIn identifier remains on the campaign Lead.
           const sourceApi = inferLinkedinApi(item.person.linkedinUrl);
+          await assertNotErased({ linkedin: [normalizeLinkedinSlug(item.person.linkedinUrl)], linkedinIds: [linkedinLookupIdentifier(item.person.linkedinUrl!)] }, tx);
           const sourceKey = linkedinSourceIdentityKey(item.person.linkedinUrl, sourceApi)!;
           await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${sourceKey}, 0))`);
           const knownRows = await tx.select({ personId: linkedinLeads.personId })

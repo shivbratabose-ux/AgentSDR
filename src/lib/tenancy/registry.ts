@@ -84,6 +84,10 @@ export const SCOPED_TABLES: readonly ScopedTable[] = [
   // The bell: what each person was told, and what they want to be told
   snake("notifications"),
   snake("notification_preferences"),
+  // Data and privacy: how long data is kept, who was erased, who asked
+  snake("privacy_settings"),
+  snake("privacy_erased"),
+  snake("privacy_log"),
   // Calling and WhatsApp
   snake("call_campaigns"),
   snake("call_sessions"),

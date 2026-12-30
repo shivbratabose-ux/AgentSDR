@@ -2,7 +2,8 @@ import "server-only";
 
 import { requestSameDayQueueRefresh } from "@/lib/outreach/queueRefresh";
 import { and, eq, inArray } from "drizzle-orm";
-import { outreachCampaigns, outreachLeads, suppressionList } from "@/lib/outreach/schema";
+import { outreachCampaigns, outreachLeads } from "@/lib/outreach/schema";
+import { suppressedAmong } from "@/lib/outreach/suppression";
 import { campaigns as linkedinCampaigns, leads as linkedinLeads } from "@/lib/linkedin/schema";
 import { isInvitationMessageTooLong } from "@/lib/linkedin/invitationMessage";
 import { getPeopleByIds, withLeadTransaction } from "./records";
@@ -35,14 +36,11 @@ async function addPeopleToEmailCampaignInTransaction(campaignId: string, personI
 
     const rows = await getPeopleByIds(tx, uniqueIds);
     const emails = rows.flatMap(({ person }) => (person.email ? [person.email] : []));
-    const [existingRows, suppressedRows] = await Promise.all([
+    const [existingRows, suppressed] = await Promise.all([
       tx.select({ personId: outreachLeads.personId }).from(outreachLeads).where(and(eq(outreachLeads.campaignId, campaignId), inArray(outreachLeads.personId, uniqueIds))),
-      emails.length
-        ? tx.select({ email: suppressionList.email }).from(suppressionList).where(and(inOrg(suppressionList), inArray(suppressionList.email, emails)))
-        : [],
+      suppressedAmong(emails, tx),
     ]);
     const existing = new Set(existingRows.map((row) => row.personId));
-    const suppressed = new Set(suppressedRows.map((row) => row.email.toLowerCase()));
     const result: AssignmentResult = { requested: uniqueIds.length, added: 0, skippedMissingIdentity: 0, skippedDuplicate: 0, skippedSuppressed: 0 };
 
     for (const { person } of rows) {

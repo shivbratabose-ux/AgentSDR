@@ -220,6 +220,13 @@ CREATE FUNCTION public.crm_conversation_messages_append_only() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
+  -- Only while a person or an organization is being erased (src/lib/privacy).
+  IF current_setting('app.erasing', true) = 'on' THEN
+    IF TG_OP = 'DELETE' THEN
+      RETURN OLD;
+    END IF;
+    RETURN NEW;
+  END IF;
   RAISE EXCEPTION 'crm_conversation_messages is append-only; % is not permitted', TG_OP
     USING ERRCODE = 'restrict_violation';
 END;
@@ -290,6 +297,13 @@ CREATE FUNCTION public.crm_events_append_only() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
+  -- Only while a person or an organization is being erased (src/lib/privacy).
+  IF current_setting('app.erasing', true) = 'on' THEN
+    IF TG_OP = 'DELETE' THEN
+      RETURN OLD;
+    END IF;
+    RETURN NEW;
+  END IF;
   RAISE EXCEPTION 'crm_events is append-only; % is not permitted', TG_OP
     USING ERRCODE = 'restrict_violation';
 END;
@@ -349,6 +363,13 @@ CREATE FUNCTION public.crm_knowledge_versions_append_only() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
+  -- Only while a person or an organization is being erased (src/lib/privacy).
+  IF current_setting('app.erasing', true) = 'on' THEN
+    IF TG_OP = 'DELETE' THEN
+      RETURN OLD;
+    END IF;
+    RETURN NEW;
+  END IF;
   RAISE EXCEPTION 'Knowledge document versions are append-only' USING ERRCODE = 'restrict_violation';
 END;
 $$;
@@ -594,6 +615,13 @@ CREATE FUNCTION public.crm_sequence_steps_require_draft() RETURNS trigger
     AS $$
 DECLARE target_version_id uuid := COALESCE(NEW.sequence_version_id, OLD.sequence_version_id);
 BEGIN
+  -- Only while a person or an organization is being erased (src/lib/privacy).
+  IF current_setting('app.erasing', true) = 'on' THEN
+    IF TG_OP = 'DELETE' THEN
+      RETURN OLD;
+    END IF;
+    RETURN NEW;
+  END IF;
   IF NOT EXISTS (SELECT 1 FROM crm_sequence_versions WHERE id = target_version_id AND status = 'draft') THEN
     RAISE EXCEPTION 'sequence steps can be changed only on a draft version'
       USING ERRCODE = 'check_violation';
@@ -613,6 +641,13 @@ CREATE FUNCTION public.crm_sequence_versions_protect_published() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
+  -- Only while a person or an organization is being erased (src/lib/privacy).
+  IF current_setting('app.erasing', true) = 'on' THEN
+    IF TG_OP = 'DELETE' THEN
+      RETURN OLD;
+    END IF;
+    RETURN NEW;
+  END IF;
   IF TG_OP = 'DELETE' AND OLD.status = 'published' THEN
     RAISE EXCEPTION 'published sequence versions are immutable' USING ERRCODE = 'check_violation';
   END IF;
@@ -3175,6 +3210,53 @@ CREATE TABLE public.people_contacted (
 );
 
 --
+-- Name: privacy_erased; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.privacy_erased (
+    organization_id uuid NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    erasure_id uuid NOT NULL,
+    kind text NOT NULL,
+    fingerprint text NOT NULL,
+    opted_out boolean DEFAULT false NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT privacy_erased_kind_chk CHECK ((kind = ANY (ARRAY['email'::text, 'linkedin'::text, 'linkedin_id'::text, 'phone'::text])))
+);
+
+--
+-- Name: privacy_log; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.privacy_log (
+    organization_id uuid NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    action text NOT NULL,
+    user_id uuid,
+    user_name text,
+    counts jsonb DEFAULT '{}'::jsonb NOT NULL,
+    pending_files jsonb DEFAULT '[]'::jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT privacy_log_action_chk CHECK ((action = ANY (ARRAY['person_erased'::text, 'person_exported'::text, 'organization_exported'::text, 'allowed_again'::text, 'settings_changed'::text, 'retention'::text])))
+);
+
+--
+-- Name: privacy_settings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.privacy_settings (
+    organization_id uuid NOT NULL,
+    quiet_lead_months integer,
+    recording_months integer,
+    technical_days integer,
+    updated_by uuid,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT privacy_settings_quiet_lead_chk CHECK (((quiet_lead_months IS NULL) OR ((quiet_lead_months >= 3) AND (quiet_lead_months <= 120)))),
+    CONSTRAINT privacy_settings_recording_chk CHECK (((recording_months IS NULL) OR ((recording_months >= 1) AND (recording_months <= 120)))),
+    CONSTRAINT privacy_settings_technical_chk CHECK (((technical_days IS NULL) OR ((technical_days >= 7) AND (technical_days <= 3650))))
+);
+
+--
 -- Name: qualification_jobs; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -4568,6 +4650,27 @@ ALTER TABLE ONLY public.people_contacted
 
 ALTER TABLE ONLY public.people
     ADD CONSTRAINT people_pkey PRIMARY KEY (id);
+
+--
+-- Name: privacy_erased privacy_erased_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.privacy_erased
+    ADD CONSTRAINT privacy_erased_pkey PRIMARY KEY (id);
+
+--
+-- Name: privacy_log privacy_log_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.privacy_log
+    ADD CONSTRAINT privacy_log_pkey PRIMARY KEY (id);
+
+--
+-- Name: privacy_settings privacy_settings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.privacy_settings
+    ADD CONSTRAINT privacy_settings_pkey PRIMARY KEY (organization_id);
 
 --
 -- Name: qualification_jobs qualification_jobs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -6208,6 +6311,30 @@ CREATE INDEX people_organization_idx ON public.people USING btree (organization_
 --
 
 CREATE INDEX people_phone_lookup_idx ON public.people USING btree (phone) WHERE (phone IS NOT NULL);
+
+--
+-- Name: privacy_erased_org_kind_fingerprint_uq; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX privacy_erased_org_kind_fingerprint_uq ON public.privacy_erased USING btree (organization_id, kind, fingerprint);
+
+--
+-- Name: privacy_log_org_created_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX privacy_log_org_created_idx ON public.privacy_log USING btree (organization_id, created_at);
+
+--
+-- Name: privacy_log_user_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX privacy_log_user_idx ON public.privacy_log USING btree (user_id);
+
+--
+-- Name: privacy_settings_updated_by_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX privacy_settings_updated_by_idx ON public.privacy_settings USING btree (updated_by);
 
 --
 -- Name: sessions_user_id_idx; Type: INDEX; Schema: public; Owner: -
@@ -8013,6 +8140,41 @@ ALTER TABLE ONLY public.people_contacted
 
 ALTER TABLE ONLY public.people
     ADD CONSTRAINT people_organization_fk FOREIGN KEY (organization_id) REFERENCES public.organizations(id) ON DELETE RESTRICT;
+
+--
+-- Name: privacy_erased privacy_erased_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.privacy_erased
+    ADD CONSTRAINT privacy_erased_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id);
+
+--
+-- Name: privacy_log privacy_log_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.privacy_log
+    ADD CONSTRAINT privacy_log_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id);
+
+--
+-- Name: privacy_log privacy_log_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.privacy_log
+    ADD CONSTRAINT privacy_log_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE SET NULL;
+
+--
+-- Name: privacy_settings privacy_settings_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.privacy_settings
+    ADD CONSTRAINT privacy_settings_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id);
+
+--
+-- Name: privacy_settings privacy_settings_updated_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.privacy_settings
+    ADD CONSTRAINT privacy_settings_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES public.users(id) ON DELETE SET NULL;
 
 --
 -- Name: qualification_jobs qualification_jobs_campaign_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -

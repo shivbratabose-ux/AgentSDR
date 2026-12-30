@@ -149,6 +149,9 @@ const OWNED_TABLES = [
   "writing_learned_messages",
   "notifications",
   "notification_preferences",
+  "privacy_settings",
+  "privacy_erased",
+  "privacy_log",
 ];
 
 export default {

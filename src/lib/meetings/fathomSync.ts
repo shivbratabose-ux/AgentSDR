@@ -20,6 +20,7 @@ import "server-only";
  * its Retry-After (fathom.ts). Each run is in its connection's organization.
  */
 import { isMigrationControlPaused } from "@/lib/migration/controls";
+import { isErased } from "@/lib/privacy/erased.server";
 import { runInOrganization } from "@/lib/tenancy/scope";
 import {
   activeConnectionsForJob,
@@ -104,7 +105,8 @@ async function syncFathomConnectionOnce(connectionId: string, requested: FathomS
       });
       for (const meeting of response.items ?? []) {
         const parsed = parseFathomMeeting(meeting, { internalDomains });
-        if (!parsed) continue;
+        // A recording holds the voice and words of everyone on the call.
+        if (!parsed || (await isErased({ emails: parsed.externalEmails }))) continue;
         recordings++;
         try {
           const recordingId = await upsertRecording(connection, parsed);

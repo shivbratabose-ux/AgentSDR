@@ -3,6 +3,7 @@ import "server-only";
 import { and, desc, eq, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { personCompanyName } from "@/lib/leads/companyName";
+import { PersonErasedError } from "@/lib/privacy/erased.server";
 import { companies, people } from "@/lib/leads/schema";
 import {
   assertExactKeys,
@@ -66,7 +67,7 @@ export function callApiErrorResponse(error: unknown): Response {
   if (error instanceof CallApiError) {
     return Response.json({ error: error.message }, { status: error.status });
   }
-  if (isPlatformNotConnectedError(error)) {
+  if (isPlatformNotConnectedError(error) || error instanceof PersonErasedError) {
     return Response.json({ error: error.message }, { status: 409 });
   }
   const authError = authContextErrorResponse(error);

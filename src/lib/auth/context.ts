@@ -180,7 +180,7 @@ export async function isPlatformOperator(ctx: Pick<OrgContext, "organizationId" 
 }
 
 /** The organization flagged `initial`, else the oldest one. */
-async function operatorOrganizationId(): Promise<string | null> {
+export async function operatorOrganizationId(): Promise<string | null> {
   const [flagged] = await db
     .select({ id: organizations.id })
     .from(organizations)

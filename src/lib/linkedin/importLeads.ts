@@ -3,8 +3,9 @@ import { randomUUID } from "node:crypto";
 import { db } from "@/lib/db";
 import { campaigns, leads } from "@/lib/linkedin/schema";
 import { companies, importRuns, people } from "@/lib/leads/schema";
+import { erasedAmong } from "@/lib/privacy/erased.server";
 import { enrichPersonById, resolvePersonNames, upsertPerson, withLeadTransaction, type LeadMutationContext } from "@/lib/leads/records";
-import { inferLinkedinApi, linkedinSourceIdentityKey, normalizeCompanyDomain, normalizeEmail, normalizeLinkedinApiHint, normalizeLinkedinSourceIdentifier, type LinkedinApiHint } from "@/lib/leads/identity";
+import { inferLinkedinApi, linkedinLookupIdentifier, linkedinSourceIdentityKey, normalizeCompanyDomain, normalizeEmail, normalizeLinkedinApiHint, normalizeLinkedinSlug, normalizeLinkedinSourceIdentifier, type LinkedinApiHint } from "@/lib/leads/identity";
 import type { FailedLeadExportRow } from "@/lib/linkedin/exportFailedLeads";
 import { mappedLeadRowToRaw } from "@/lib/linkedin/exportFailedLeads";
 import { invitationMessageLength, isInvitationMessageTooLong } from "@/lib/linkedin/invitationMessage";
@@ -49,6 +50,7 @@ export const IMPORT_FAILURE = {
   INVITATION_TOO_LONG: (length: number) =>
     `Invitation message exceeds 300 characters (${length} characters)`,
   ALREADY_EXISTS: "Lead already exists in this campaign",
+  ERASED: "This person was erased at their request",
 } as const;
 
 export function normalizeSpreadsheetHeader(h: string): string {
@@ -475,7 +477,16 @@ export const importLeadRows = async (
 
   const toCreate: (typeof withCampaign) = [];
   const crossCampaignNotices: CrossCampaignNotice[] = [];
+  const erased = await erasedAmong({
+    emails: withCampaign.map((item) => item.row.email),
+    linkedin: withCampaign.map((item) => normalizeLinkedinSlug(item.sourceIdentifier)),
+    linkedinIds: withCampaign.map((item) => linkedinLookupIdentifier(item.sourceIdentifier)),
+  });
   for (const p of withCampaign) {
+    if ([p.row.email, normalizeLinkedinSlug(p.sourceIdentifier), linkedinLookupIdentifier(p.sourceIdentifier)].some((value) => value && erased.has(value))) {
+      pushFailure(failedRows, errors, p.raw, IMPORT_FAILURE.ERASED);
+      continue;
+    }
     const existing = existingByCampaignKey.get(campaignKey(p.sourceKey, p.campaignId))
       ?? (p.row.email ? existingByCampaignKey.get(campaignKey(`email:${p.row.email}`, p.campaignId)) : undefined);
     if (existing) {

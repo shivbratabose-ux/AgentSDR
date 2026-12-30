@@ -8,6 +8,8 @@ import "server-only";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { currentOrganizationId, inOrg } from "@/lib/tenancy/scope";
+import { erasedAmong } from "@/lib/privacy/erased.server";
+import { withoutErased } from "@/lib/privacy/rules";
 import type { MemberConnection } from "./connections";
 import { processCalendarEvent } from "./matching";
 import { attachRecordingsToEvent } from "./recordingEvents";
@@ -52,7 +54,10 @@ async function storeEvent(connection: MemberConnection, parsed: ParsedCalendarEv
 }
 
 /** Stores the event and applies it to the CRM. Returns its row id; null when there was nothing to store. */
-export async function applyCalendarEvent(connection: MemberConnection, parsed: ParsedCalendarEvent): Promise<string | null> {
+export async function applyCalendarEvent(connection: MemberConnection, read: ParsedCalendarEvent): Promise<string | null> {
+  const erased = await erasedAmong({ emails: [read.organizerEmail, ...read.externalEmails, ...read.attendees.map((attendee) => attendee.email)] });
+  const parsed = withoutErased(read, new Set([...erased].map((email) => email.trim().toLowerCase())));
+  if (!parsed) return null;
   const eventId = await storeEvent(connection, parsed);
   if (!eventId) return null;
   await processCalendarEvent(eventId);

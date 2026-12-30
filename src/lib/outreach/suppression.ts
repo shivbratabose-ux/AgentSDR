@@ -4,6 +4,7 @@ import { people } from "@/lib/leads/schema";
 import { outreachCampaigns, outreachLeads, outreachMailboxQueue, suppressionList } from "./schema";
 import type { OutreachLeadStatus, SuppressionReason } from "./schema";
 import { currentOrganizationId, inOrg, runInOrganization } from "@/lib/tenancy/scope";
+import { erasedAmong, isErased } from "@/lib/privacy/erased.server";
 import { leadsInOrg } from "./orgScope";
 
 export async function isSuppressed(email: string): Promise<boolean> {
@@ -12,7 +13,15 @@ export async function isSuppressed(email: string): Promise<boolean> {
     .from(suppressionList)
     .where(and(inOrg(suppressionList), eq(suppressionList.email, email.trim().toLowerCase())))
     .limit(1);
-  return Boolean(row);
+  return Boolean(row) || isErased({ emails: [email] });
+}
+
+/** Which of these must not be emailed: unsubscribed, bounced, added by hand, or erased. */
+export async function suppressedAmong(emails: string[], reader: Pick<typeof db, "select"> = db): Promise<Set<string>> {
+  if (!emails.length) return new Set();
+  const rows = await reader.select({ email: suppressionList.email }).from(suppressionList)
+    .where(and(inOrg(suppressionList), inArray(suppressionList.email, emails)));
+  return new Set([...rows.map((row) => row.email), ...(await erasedAmong({ emails }, reader))]);
 }
 
 export async function addToSuppressionList(email: string, reason: SuppressionReason, note?: string | null) {

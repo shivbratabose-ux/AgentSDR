@@ -50,7 +50,8 @@ and some require you to announce it. Tell people when a call is recorded.
 You are the controller of the personal data you import and enrich. Keep your
 database and its backups secure, limit who can sign in, keep
 `INTEGRATION_CREDENTIALS_KEY` secret, and delete people's data when you no
-longer need it or when they ask.
+longer need it or when they ask: [Data and privacy](workspace/privacy.mdx) has
+the tools for that, and says what they do not reach.
 
 ## No warranty
 

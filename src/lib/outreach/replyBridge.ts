@@ -6,6 +6,7 @@ import { type StepLogger } from "@/lib/debugLog";
 import { htmlToPlainText, looksLikeHtml } from "@/lib/email/htmlToText";
 import { mailboxes, outreachLeads } from "./schema";
 import { suppressEmailOutreach } from "./suppression";
+import { isErased } from "@/lib/privacy/erased.server";
 import type { InboundMessage } from "./gmail";
 import { upsertPerson, withLeadTransaction } from "@/lib/leads/records";
 import { people } from "@/lib/leads/schema";
@@ -390,6 +391,7 @@ export async function ingestGmailReply(
     ingestCrm?: typeof ingestCrmInboundReply;
     stopSenderOutreach?: StopSenderOutreach;
     senderOwnsThread?: SenderOwnsThread;
+    isErased?: (email: string) => Promise<boolean>;
   } = {},
 ) {
   if (!msg.fromEmail) {
@@ -404,6 +406,11 @@ export async function ingestGmailReply(
   // INBOX/messageAdded, but the From-is-us case is cheap to guard anyway).
   if (msg.fromEmail === mailboxAddress.toLowerCase()) {
     log.info("Message is from this mailbox itself — skipping");
+    return { leadId: null, skipped: true as const };
+  }
+
+  if (await (options.isErased ?? ((email: string) => isErased({ emails: [email] })))(msg.fromEmail)) {
+    log.info("The sender was erased at their request: the message stays in the mailbox only");
     return { leadId: null, skipped: true as const };
   }
 

@@ -11,6 +11,8 @@ import { serializeError } from "@/lib/linkedin/serializeError";
 import { claimLeadForResolution, recordResolveFailure } from "@/lib/linkedin/inviteRetry.server";
 import { pendingLeadsResolvableByAccount } from "@/lib/linkedin/leadOutreachEligibility";
 import { normalizeLinkedinApiHint, publicSlugFromSourceIdentifier } from "@/lib/leads/identity";
+import { erasePerson } from "@/lib/privacy/erase.server";
+import { PersonErasedError } from "@/lib/privacy/erased.server";
 import { channelRules } from "@/lib/channels/rules.server";
 import { pickInRange } from "@/lib/channels/rules";
 import { campaignPriorityRankSql } from "@/lib/campaigns/priority";
@@ -182,6 +184,12 @@ export const resolveProfiles = async (
       console.log(`[resolveProfiles] ${sourceIdentifier} → ${publicIdentifier} (${profile.providerId})`);
       resolved++;
     } catch (err) {
+      if (err instanceof PersonErasedError && !lead.person.email && !lead.person.linkedinUrl) {
+        // Imported under an id nobody could recognise, and now known to be someone who was erased.
+        const removed = await erasePerson(lead.personId, { keepOut: false, actor: null }).catch(() => null);
+        console.log(`[resolveProfiles] A lead turned out to be someone who was erased — ${removed ? "removed" : "could not be removed yet"}`);
+        if (removed) continue;
+      }
       console.error(`[resolveProfiles] Failed for ${sourceIdentifier}: ${serializeError(err)}`);
       await recordResolveFailure(lead.id, serializeError(err));
       failed++;
