@@ -149,6 +149,8 @@ const OWNED_TABLES = [
   "writing_learned_messages",
   "notifications",
   "notification_preferences",
+  "automations",
+  "automation_runs",
   "privacy_settings",
   "privacy_erased",
   "privacy_log",

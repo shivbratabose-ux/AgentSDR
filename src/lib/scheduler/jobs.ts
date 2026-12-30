@@ -8,6 +8,7 @@ import { runOutreach } from "@/jobs/runOutreach";
 import { runSearchQueue } from "@/jobs/runSearchQueue";
 import { startTrackedJob } from "@/lib/linkedin/jobTracker";
 import { jobRuns } from "@/lib/linkedin/schema";
+import { pruneAutomationRuns, runAutomations } from "@/lib/automations/run.server";
 import { runCrmAutoFollowUps } from "@/lib/crm/autoFollowUps";
 import { runDueFollowUpDrafts } from "@/lib/crm/dueFollowUpDrafts";
 import { closeFinishedQuietRecords } from "@/lib/crm/finishedClose";
@@ -85,6 +86,10 @@ export async function startPlatformJob(name: PlatformJobName): Promise<StartedJo
       const summary = await runNotifications();
       return { body: { ok: true, summary }, done: finished };
     }
+    case "automations": {
+      const summary = await runAutomations();
+      return { body: { ok: true, summary }, done: finished };
+    }
     case "lead-scoring": {
       const summary = await scoreStaleLeads();
       return { body: { ok: true, summary }, done: finished };
@@ -99,8 +104,9 @@ export async function startPlatformJob(name: PlatformJobName): Promise<StartedJo
       await pruneJobHistory();
       const prunedClaims = await pruneClaims();
       const prunedNotifications = await pruneNotifications();
+      const prunedAutomationRuns = await pruneAutomationRuns();
       const retention = await runRetention();
-      return { body: { ok: true, prunedClaims, prunedNotifications, retention }, done: finished };
+      return { body: { ok: true, prunedClaims, prunedNotifications, prunedAutomationRuns, retention }, done: finished };
     }
   }
 }

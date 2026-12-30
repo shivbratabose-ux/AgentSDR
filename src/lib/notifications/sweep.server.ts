@@ -10,6 +10,7 @@ import { FOLLOW_UP_EVENT, followUpFromEventData, isFollowUpNoteCurrent } from "@
 import { responsibleMembers } from "@/lib/crm/responsible";
 import { crmEvents, crmRecords, crmSequenceRuns } from "@/lib/crm/schema";
 import { openTasksDueBy } from "@/lib/crm/tasks";
+import { sendBriefings } from "@/lib/briefing/briefing.server";
 import { db } from "@/lib/db";
 import { publicAppUrl } from "@/lib/http/publicAppUrl";
 import { threadSenders, threadsNeedingReply } from "@/lib/inbox/attention.server";
@@ -23,7 +24,7 @@ import {
   type NewNotice, type NotificationKind,
 } from "./rules";
 import { notificationPreferences, notifications } from "./schema";
-import { addNotices, loadAllSettings } from "./store.server";
+import { addNotices, isOff, loadAllSettings } from "./store.server";
 
 /**
  * The `notifications` job (every 5 minutes): works out everything that is due
@@ -179,7 +180,7 @@ export async function emailNotices(mailer: NoticeMailer | null, now = new Date()
     const items = (await db.select().from(notifications).where(and(
       own, isNull(notifications.readAt), isNull(notifications.emailedAt),
       gt(notifications.createdAt, new Date(now.getTime() - EMAIL_WINDOW_HOURS * 3_600_000)),
-    )).orderBy(asc(notifications.createdAt))).filter((item) => !wants.off.includes(item.kind));
+    )).orderBy(asc(notifications.createdAt))).filter((item) => !isOff(wants, item.kind));
     if (!items.length) continue;
     try {
       await mailer.send(notificationEmail({ to: member.email, baseUrl: mailer.baseUrl, items }));
@@ -211,8 +212,13 @@ export async function runNotifications(now = new Date()): Promise<NotificationJo
         const swept = await sweepOrganization({ now, replies: full });
         summary.added += swept.added;
         summary.takenBack += swept.takenBack;
+        const mailer = noticeMailer();
+        const briefings = await sendBriefings(mailer, now);
+        summary.added += briefings.added;
+        summary.emailed += briefings.emailed;
+        summary.failed += briefings.failed;
         if (!full) return;
-        const mail = await emailNotices(noticeMailer(), now);
+        const mail = await emailNotices(mailer, now);
         summary.emailed += mail.sent;
         summary.failed += mail.failed;
       });

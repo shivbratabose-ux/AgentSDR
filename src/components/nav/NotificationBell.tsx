@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { RiCalendarCheckLine, RiCheckDoubleLine, RiMailUnreadLine, RiNotification3Line, RiSettings3Line, RiShieldCheckLine, RiTaskLine, RiTimeLine, type RemixiconComponentType } from "@remixicon/react";
+import { RiCalendarCheckLine, RiCheckDoubleLine, RiMailUnreadLine, RiNotification3Line, RiSettings3Line, RiShieldCheckLine, RiSunLine, RiFlashlightLine, RiTaskLine, RiTimeLine, type RemixiconComponentType } from "@remixicon/react";
 import * as Popover from "@/components/alignui/popover";
 import { agoLabel, type NotificationItem, type NotificationKind, type NotificationListResponse } from "@/lib/notifications/rules";
 import { cn } from "@/utils/cn";
@@ -14,6 +14,8 @@ const KIND_ICONS: Record<NotificationKind, RemixiconComponentType> = {
   reply_overdue: RiMailUnreadLine,
   approval_waiting: RiTimeLine,
   approval_decided: RiShieldCheckLine,
+  briefing: RiSunLine,
+  automation: RiFlashlightLine,
 };
 
 async function request(path: string, init?: RequestInit): Promise<NotificationListResponse> {

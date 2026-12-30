@@ -91,6 +91,8 @@ export const EXPORTED: Readonly<Record<string, string>> = {
   writing_profiles: "writing-styles",
   writing_templates: "saved-messages",
   writing_learned_messages: "learned-messages",
+  automations: "automations",
+  automation_runs: "automation-runs",
   channel_settings: "sending-rules",
   privacy_settings: "retention",
   privacy_log: "privacy-log",

@@ -496,6 +496,7 @@ environment they take effect without a restart. All are read in
 | `PAUSE_CRM_FOLLOWUP_DRAFTS` | Stops drafting the follow-ups reps scheduled ("Follow up later") when they come due; no model calls while paused. |
 | `PAUSE_AI_CALLING` | Stops AI calling campaigns placing new calls and messages; calls already open still settle. |
 | `PAUSE_NOTIFICATIONS` | Stops new reminders and notification emails. The bell still shows what is there, and approval notices still arrive. |
+| `PAUSE_AUTOMATIONS` | Stops people's own automations running at their times; "Run now" still works. |
 
 They are also an emergency brake: set `PAUSE_EMAIL_OUTBOUND=true` and restart,
 and sending stops without touching any data. Remove it and restart to resume.

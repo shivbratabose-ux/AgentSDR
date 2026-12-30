@@ -291,11 +291,11 @@ await runInOrganization(org!.id, async () => {
 
   await clear();
   await check("a kind switched off is not sent to that person; others still get theirs", async () => {
-    await store.saveSettings(rep!.id, { off: ["task_due"], email: false });
+    await store.saveSettings(rep!.id, { off: ["task_due"], email: false, briefing: { at: null, weekdays: true } });
     await task((await newLead(colleague!.id)).recordId, ago(1));
     await sweepOrganization();
     assert.deepEqual([(await unread(rep)).length, (await unread(colleague)).length], [0, 1]);
-    await store.saveSettings(rep!.id, { off: [], email: false });
+    await store.saveSettings(rep!.id, { off: [], email: false, briefing: { at: null, weekdays: true } });
   });
 
   await clear();
@@ -307,7 +307,7 @@ await runInOrganization(org!.id, async () => {
     await task((await newLead(colleague!.id)).recordId, ago(1));
     await sweepOrganization();
     assert.deepEqual(await emailNotices(mailer), { sent: 0, failed: 0 });
-    await store.saveSettings(rep!.id, { off: [], email: true });
+    await store.saveSettings(rep!.id, { off: [], email: true, briefing: { at: null, weekdays: true } });
     await emailNotices(mailer);
     assert.equal(sent.length, 1);
     assert.equal(sent[0]!.to, rep!.email);
@@ -366,7 +366,7 @@ await check("another organization shows the same person nothing of the first, an
   await runInOrganization(other!.id, async () => {
     assert.deepEqual(await store.listNotifications(rep!.id), { items: [], unread: 0 });
     await store.markRead(rep!.id, null);
-    assert.deepEqual(await store.loadSettings(rep!.id), { off: [], email: false });
+    assert.deepEqual(await store.loadSettings(rep!.id), { off: [], email: false, briefing: { at: null, weekdays: true } });
     assert.deepEqual(await sweepOrganization(), { added: 0, takenBack: 0 });
   });
   assert.equal(await runInOrganization(org!.id, () => store.countUnread(rep!.id)), 1);

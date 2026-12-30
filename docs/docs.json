@@ -119,7 +119,8 @@
               "workspace/memory",
               "workspace/ai-provider",
               "workspace/sending-rules",
-              "workspace/notifications"
+              "workspace/notifications",
+              "workspace/automations"
             ]
           },
           {

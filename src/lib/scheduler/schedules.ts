@@ -25,6 +25,7 @@ export type PlatformJobName =
   | "crm-nothing-left"
   | "meeting-sync"
   | "notifications"
+  | "automations"
   | "lead-scoring"
   | "lead-scoring-daily"
   | "history-prune";
@@ -109,7 +110,14 @@ export const PLATFORM_JOBS: readonly PlatformJob[] = [
     name: "notifications",
     schedule: everyMinutes(5),
     enabled: true,
-    description: "Tell people about due tasks and follow-ups, overdue replies and approvals; email those who asked",
+    description: "Tell people about due tasks and follow-ups, overdue replies and approvals; email those who asked; daily briefings",
+  },
+  {
+    // PAUSE_AUTOMATIONS stops it (src/lib/automations/run.server.ts).
+    name: "automations",
+    schedule: everyMinutes(5),
+    enabled: true,
+    description: "People's own automations whose time has come: tell them, or add tasks. Nothing is sent to leads",
   },
   {
     // New and changed leads get their ICP score without "Rescore now"

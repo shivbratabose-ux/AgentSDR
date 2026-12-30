@@ -140,6 +140,8 @@ export type CreateTaskInput = {
   notes: string | null;
   /** undefined = the record's owner. */
   assigneeUserId?: string | null;
+  /** The automation adding it; never taken from a request. */
+  automationId?: string;
 };
 
 /** POST /api/crm/records/:id/tasks */

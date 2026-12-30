@@ -37,8 +37,10 @@ describe("notices", () => {
 });
 
 test("settings: only known kinds, nothing extra", () => {
-  expect(parseNotificationSettings({ off: ["reply_overdue", "task_due", "task_due"], email: true })).toEqual({ off: ["task_due", "reply_overdue"], email: true });
-  for (const bad of [null, [], { off: [] }, { off: ["x"], email: true }, { off: [], email: "yes" }, { off: [], email: true, userId: "u" }]) {
+  const briefing = { at: "08:00", weekdays: true };
+  expect(parseNotificationSettings({ off: ["reply_overdue", "task_due", "task_due"], email: true, briefing })).toEqual({ off: ["task_due", "reply_overdue"], email: true, briefing });
+  for (const bad of [null, [], { off: [] }, { off: ["x"], email: true, briefing }, { off: ["briefing"], email: true, briefing }, { off: [], email: "yes", briefing }, { off: [], email: true, briefing, userId: "u" },
+    { off: [], email: true }, { off: [], email: true, briefing: { at: "8", weekdays: true } }, { off: [], email: true, briefing: { at: null } }]) {
     expect(parseNotificationSettings(bad)).toBeNull();
   }
 });

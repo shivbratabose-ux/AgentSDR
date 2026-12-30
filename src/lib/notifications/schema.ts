@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { boolean, index, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { organizations, users } from "@/lib/auth/schema";
-import type { NotificationKind } from "./rules";
+import type { NotificationKind, SwitchableKind } from "./rules";
 
 /** What each person was told (scripts/create-notifications.ts). Always read with the organization AND the person. */
 export const notifications = pgTable(
@@ -37,8 +37,11 @@ export const notificationPreferences = pgTable(
     organizationId: uuid("organization_id").notNull().references(() => organizations.id),
     id: uuid("id").primaryKey().defaultRandom(),
     userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
-    offKinds: jsonb("off_kinds").notNull().default([]).$type<NotificationKind[]>(),
+    offKinds: jsonb("off_kinds").notNull().default([]).$type<SwitchableKind[]>(),
     email: boolean("email").notNull().default(false),
+    /** When their daily briefing comes, "HH:MM" in the organization's time zone; null is off. */
+    briefingAt: text("briefing_at"),
+    briefingWeekdays: boolean("briefing_weekdays").notNull().default(true),
     /** Emails go out at most once an hour (EMAIL_GAP_MINUTES). */
     lastEmailedAt: timestamp("last_emailed_at", { withTimezone: true }),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

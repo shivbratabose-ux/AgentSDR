@@ -3,10 +3,15 @@
  * bell, the settings page and the job all read this; the queries are in the
  * `.server.ts` siblings.
  */
-export const NOTIFICATION_KINDS = ["task_due", "follow_up_due", "reply_overdue", "approval_waiting", "approval_decided"] as const;
-export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
+import { parseBriefingSettings, type BriefingSettings } from "@/lib/briefing/settings";
 
-export const NOTIFICATION_KIND_INFO: Readonly<Record<NotificationKind, { label: string; description: string }>> = {
+export const NOTIFICATION_KINDS = ["task_due", "follow_up_due", "reply_overdue", "approval_waiting", "approval_decided", "briefing", "automation"] as const;
+export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
+/** The kinds with an on/off switch. The others come only to someone who asked for them, and are stopped where they were asked for. */
+export const SWITCHABLE_KINDS = ["task_due", "follow_up_due", "reply_overdue", "approval_waiting", "approval_decided"] as const satisfies readonly NotificationKind[];
+export type SwitchableKind = (typeof SWITCHABLE_KINDS)[number];
+
+export const NOTIFICATION_KIND_INFO: Readonly<Record<SwitchableKind, { label: string; description: string }>> = {
   task_due: { label: "Task due", description: "A task assigned to you, or on a lead you own, reaches its due time." },
   follow_up_due: { label: "Follow-up due", description: "A lead you own reaches the day someone chose to follow up." },
   reply_overdue: { label: "Reply overdue", description: "An email from a lead you own has waited longer than your organization's reply time." },
@@ -14,8 +19,8 @@ export const NOTIFICATION_KIND_INFO: Readonly<Record<NotificationKind, { label: 
   approval_decided: { label: "Decision on your message", description: "A message you sent for approval is approved, rejected or sent back." },
 };
 
-export function isNotificationKind(value: unknown): value is NotificationKind {
-  return (NOTIFICATION_KINDS as readonly unknown[]).includes(value);
+export function isSwitchableKind(value: unknown): value is SwitchableKind {
+  return (SWITCHABLE_KINDS as readonly unknown[]).includes(value);
 }
 
 /** Work that came due longer ago than this is on its page, not announced: the first run, or a week switched off, must not bring a flood. */
@@ -40,11 +45,13 @@ export type NotificationItem = {
 };
 export type NotificationListResponse = { items: NotificationItem[]; unread: number };
 
-export type NotificationSettings = { off: NotificationKind[]; email: boolean };
+export type NotificationSettings = { off: SwitchableKind[]; email: boolean; briefing: BriefingSettings };
 export type NotificationSettingsResponse = NotificationSettings & {
   /** False while this installation cannot send email, so the switch would do nothing. */
   emailAvailable: boolean;
   emailAddress: string;
+  /** The organization's, which the briefing time is in. */
+  timeZone: string;
   /** Whether this person can approve messages; the "Approval waiting" switch means nothing otherwise. */
   canReview: boolean;
 };
@@ -52,9 +59,10 @@ export type NotificationSettingsResponse = NotificationSettings & {
 /** The settings form's body, or null when it is not one. */
 export function parseNotificationSettings(value: unknown): NotificationSettings | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const { off, email, ...rest } = value as Record<string, unknown>;
-  if (Object.keys(rest).length || typeof email !== "boolean" || !Array.isArray(off) || !off.every(isNotificationKind)) return null;
-  return { off: NOTIFICATION_KINDS.filter((kind) => off.includes(kind)), email };
+  const { off, email, briefing: sent, ...rest } = value as Record<string, unknown>;
+  if (Object.keys(rest).length || typeof email !== "boolean" || !Array.isArray(off) || !off.every(isSwitchableKind)) return null;
+  const briefing = parseBriefingSettings(sent);
+  return briefing && { off: SWITCHABLE_KINDS.filter((kind) => off.includes(kind)), email, briefing };
 }
 
 const TITLE_MAX = 160;
@@ -128,6 +136,14 @@ export function approvalDecidedNotice(
   return notice("approval_decided", `decision:${approval.id}`, title, body, recordHref(approval.recordId));
 }
 
+/** How a run went; `null` when it failed. Counts only: the page shows who. */
+export function automationNotice(automation: { id: string; name: string; runId: string }, result: { found: number; tasks: number | null } | null) {
+  const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+  const outcome = !result ? "It did not run. It is tried again at its next time."
+    : result.tasks === null ? `${count(result.found, "lead")} found` : `${count(result.tasks, "task")} added`;
+  return notice("automation", `automation:${automation.runId}`, automation.name, outcome, `/crm/automations?show=${automation.id}`);
+}
+
 /** "just now", "5 min ago", "3 h ago", "2 days ago". */
 export function agoLabel(iso: string, now: Date): string {
   const minutes = Math.floor((now.getTime() - Date.parse(iso)) / 60_000);
@@ -139,8 +155,19 @@ export function agoLabel(iso: string, now: Date): string {
   return days === 1 ? "yesterday" : `${days} days ago`;
 }
 
-function escapeHtml(value: string): string {
+export function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+}
+
+/** The frame every email to a colleague shares; the arguments are HTML. */
+export function emailPage(title: string, rows: string, footer: string): string {
+  return `<!doctype html><html><body style="margin:0;background:#f5f7fa;font-family:Inter,Arial,sans-serif;color:#0e121b">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:40px 16px">
+<table role="presentation" width="100%" style="max-width:520px;background:#ffffff;border-radius:16px;padding:32px" cellpadding="0" cellspacing="0">
+<tr><td style="font-size:20px;font-weight:600;padding-bottom:16px">${title}</td></tr>
+${rows}
+<tr><td style="padding-top:20px;border-top:1px solid #e1e4ea;font-size:13px;line-height:1.6;color:#99a0ae">${footer}</td></tr>
+</table></td></tr></table></body></html>`;
 }
 
 const EMAIL_ITEMS = 10;
@@ -158,12 +185,6 @@ export function notificationEmail(input: { to: string; baseUrl: string; items: r
     `Choose what you are told about: ${settings}`,
   ].join("\n\n");
   const rows = shown.map((item) => `<tr><td style="padding:14px 0;border-top:1px solid #e1e4ea;font-size:15px;line-height:1.5"><a href="${escapeHtml(`${baseUrl}${item.href}`)}" style="color:#335cff;font-weight:600;text-decoration:none">${escapeHtml(item.title)}</a>${item.body ? `<div style="color:#525866;padding-top:2px">${escapeHtml(item.body)}</div>` : ""}</td></tr>`).join("");
-  const html = `<!doctype html><html><body style="margin:0;background:#f5f7fa;font-family:Inter,Arial,sans-serif;color:#0e121b">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:40px 16px">
-<table role="presentation" width="100%" style="max-width:520px;background:#ffffff;border-radius:16px;padding:32px" cellpadding="0" cellspacing="0">
-<tr><td style="font-size:20px;font-weight:600;padding-bottom:16px">AgentSDR</td></tr>
-${rows}
-<tr><td style="padding-top:20px;border-top:1px solid #e1e4ea;font-size:13px;line-height:1.6;color:#99a0ae">${more ? `And ${more} more in AgentSDR.<br>` : ""}<a href="${escapeHtml(settings)}" style="color:#99a0ae">Choose what you are told about</a></td></tr>
-</table></td></tr></table></body></html>`;
+  const html = emailPage("AgentSDR", rows, `${more ? `And ${more} more in AgentSDR.<br>` : ""}<a href="${escapeHtml(settings)}" style="color:#99a0ae">Choose what you are told about</a>`);
   return { to: input.to, subject, text, html };
 }

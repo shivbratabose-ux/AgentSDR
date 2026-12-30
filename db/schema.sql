@@ -1047,6 +1047,44 @@ CREATE TABLE public.api_keys (
 );
 
 --
+-- Name: automation_runs; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.automation_runs (
+    organization_id uuid NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    automation_id uuid NOT NULL,
+    manual boolean DEFAULT false NOT NULL,
+    status text DEFAULT 'running'::text NOT NULL,
+    found integer DEFAULT 0 NOT NULL,
+    done integer DEFAULT 0 NOT NULL,
+    error text,
+    started_at timestamp with time zone DEFAULT now() NOT NULL,
+    finished_at timestamp with time zone,
+    CONSTRAINT automation_runs_status_chk CHECK ((status = ANY (ARRAY['running'::text, 'ok'::text, 'failed'::text])))
+);
+
+--
+-- Name: automations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.automations (
+    organization_id uuid NOT NULL,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    name text NOT NULL,
+    enabled boolean DEFAULT true NOT NULL,
+    schedule jsonb NOT NULL,
+    scope jsonb NOT NULL,
+    action jsonb NOT NULL,
+    max_leads integer DEFAULT 25 NOT NULL,
+    last_slot timestamp with time zone NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT automations_max_leads_chk CHECK (((max_leads >= 1) AND (max_leads <= 100)))
+);
+
+--
 -- Name: calendar_events; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1964,6 +2002,7 @@ CREATE TABLE public.crm_record_tasks (
     completed_by text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    automation_id uuid,
     CONSTRAINT crm_record_tasks_status_chk CHECK ((status = ANY (ARRAY['open'::text, 'done'::text, 'cancelled'::text]))),
     CONSTRAINT crm_record_tasks_title_chk CHECK (((length(btrim(title)) > 0) AND (length(title) <= 200)))
 );
@@ -2879,7 +2918,9 @@ CREATE TABLE public.notification_preferences (
     off_kinds jsonb DEFAULT '[]'::jsonb NOT NULL,
     email boolean DEFAULT false NOT NULL,
     last_emailed_at timestamp with time zone,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    briefing_at text,
+    briefing_weekdays boolean DEFAULT true NOT NULL
 );
 
 --
@@ -3740,6 +3781,20 @@ ALTER TABLE ONLY public.accounts
 
 ALTER TABLE ONLY public.api_keys
     ADD CONSTRAINT api_keys_pkey PRIMARY KEY (id);
+
+--
+-- Name: automation_runs automation_runs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.automation_runs
+    ADD CONSTRAINT automation_runs_pkey PRIMARY KEY (id);
+
+--
+-- Name: automations automations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.automations
+    ADD CONSTRAINT automations_pkey PRIMARY KEY (id);
 
 --
 -- Name: calendar_events calendar_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
@@ -5051,6 +5106,30 @@ CREATE UNIQUE INDEX api_keys_key_hash_uq ON public.api_keys USING btree (key_has
 CREATE INDEX api_keys_organization_idx ON public.api_keys USING btree (organization_id);
 
 --
+-- Name: automation_runs_automation_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX automation_runs_automation_idx ON public.automation_runs USING btree (automation_id, started_at);
+
+--
+-- Name: automation_runs_org_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX automation_runs_org_idx ON public.automation_runs USING btree (organization_id);
+
+--
+-- Name: automations_org_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX automations_org_idx ON public.automations USING btree (organization_id, created_at);
+
+--
+-- Name: automations_user_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX automations_user_idx ON public.automations USING btree (user_id);
+
+--
 -- Name: calendar_events_connection_event_uq; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -5481,6 +5560,12 @@ CREATE UNIQUE INDEX crm_record_sequence_overrides_active_uq ON public.crm_record
 --
 
 CREATE INDEX crm_record_sequence_overrides_record_idx ON public.crm_record_sequence_overrides USING btree (crm_record_id);
+
+--
+-- Name: crm_record_tasks_automation_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX crm_record_tasks_automation_idx ON public.crm_record_tasks USING btree (automation_id, crm_record_id) WHERE (automation_id IS NOT NULL);
 
 --
 -- Name: crm_record_tasks_open_stage_task_uq; Type: INDEX; Schema: public; Owner: -
@@ -6805,6 +6890,34 @@ ALTER TABLE ONLY public.api_keys
     ADD CONSTRAINT api_keys_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id);
 
 --
+-- Name: automation_runs automation_runs_automation_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.automation_runs
+    ADD CONSTRAINT automation_runs_automation_id_fkey FOREIGN KEY (automation_id) REFERENCES public.automations(id) ON DELETE CASCADE;
+
+--
+-- Name: automation_runs automation_runs_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.automation_runs
+    ADD CONSTRAINT automation_runs_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id);
+
+--
+-- Name: automations automations_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.automations
+    ADD CONSTRAINT automations_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id);
+
+--
+-- Name: automations automations_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.automations
+    ADD CONSTRAINT automations_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+--
 -- Name: calendar_events calendar_events_connection_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7384,6 +7497,13 @@ ALTER TABLE ONLY public.crm_record_sequence_overrides
 
 ALTER TABLE ONLY public.crm_record_tasks
     ADD CONSTRAINT crm_record_tasks_assignee_fk FOREIGN KEY (assignee_user_id) REFERENCES public.users(id) ON DELETE SET NULL;
+
+--
+-- Name: crm_record_tasks crm_record_tasks_automation_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.crm_record_tasks
+    ADD CONSTRAINT crm_record_tasks_automation_fk FOREIGN KEY (automation_id) REFERENCES public.automations(id) ON DELETE SET NULL;
 
 --
 -- Name: crm_record_tasks crm_record_tasks_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -

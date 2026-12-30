@@ -24,7 +24,8 @@ export type MigrationControl =
   | "gridWorker"
   | "aiCalling"
   | "meetingSync"
-  | "notifications";
+  | "notifications"
+  | "automations";
 
 const CONTROL_ENV: Record<MigrationControl, string> = {
   emailOutbound: "PAUSE_EMAIL_OUTBOUND",
@@ -43,6 +44,8 @@ const CONTROL_ENV: Record<MigrationControl, string> = {
   meetingSync: "PAUSE_MEETING_SYNC",
   /** Looking for due work to tell people about, and the emails (src/lib/notifications/sweep.server.ts); the bell still shows what is there. */
   notifications: "PAUSE_NOTIFICATIONS",
+  /** People's own automations (src/lib/automations/run.server.ts); "Run now" still works. */
+  automations: "PAUSE_AUTOMATIONS",
 };
 
 const TRUE_VALUES = new Set(["1", "true", "yes", "on"]);

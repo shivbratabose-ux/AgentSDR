@@ -26,6 +26,7 @@ import {
 import { sql } from "drizzle-orm";
 import { people } from "@/lib/leads/schema";
 import { organizations, users } from "@/lib/auth/schema";
+import { automations } from "@/lib/automations/schema";
 import { calendarEvents, callRecordings } from "@/lib/meetings/schema";
 
 /** The four system-owned CRM category keys. */
@@ -1573,6 +1574,8 @@ export const crmRecordTasks = pgTable(
     stageTaskId: uuid("stage_task_id"),
     /** The stage the record was in when the task was created. */
     subcategoryId: uuid("subcategory_id"),
+    /** The automation that made it (src/lib/automations/). */
+    automationId: uuid("automation_id"),
     title: text("title").notNull(),
     notes: text("notes"),
     assigneeUserId: uuid("assignee_user_id"),
@@ -1605,6 +1608,12 @@ export const crmRecordTasks = pgTable(
       foreignColumns: [users.id],
       name: "crm_record_tasks_assignee_fk",
     }).onDelete("set null"),
+    foreignKey({
+      columns: [table.automationId],
+      foreignColumns: [automations.id],
+      name: "crm_record_tasks_automation_fk",
+    }).onDelete("set null"),
+    index("crm_record_tasks_automation_idx").on(table.automationId, table.crmRecordId).where(sql`${table.automationId} IS NOT NULL`),
     uniqueIndex("crm_record_tasks_open_stage_task_uq")
       .on(table.crmRecordId, table.stageTaskId)
       .where(sql`${table.status} = 'open' AND ${table.stageTaskId} IS NOT NULL`),

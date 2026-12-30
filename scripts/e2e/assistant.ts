@@ -166,6 +166,131 @@ const copies = await Promise.all([call(memoryExport.GET, rep, "/api/settings/mem
 check("anyone may copy their own; only owners and admins everyone's", copies[0].type === "application/zip" && copies[1].status === 403 && copies[2].type === "application/zip", copies);
 await rows(sql`update call_recordings set ai_notes = ${JSON.stringify(notes)}::text::jsonb, ai_notes_status = 'ready' where id = ${recording}`);
 
+// --- the daily briefing ------------------------------------------------------------------
+const { sendBriefings } = await import("@/lib/briefing/briefing.server");
+const { emailNotices, sweepOrganization } = await import("@/lib/notifications/sweep.server");
+const notificationSettings = await import("@/app/api/notifications/settings/route");
+const { saveChannelRules } = await import("@/lib/channels/rules.server");
+const { wallTime } = await import("@/lib/scheduler/slots");
+await runInOrganization(orgA, () => saveChannelRules("general", { timeZone: "Asia/Kolkata" }, null));
+
+const hhmm = (time: Date) => { const wall = wallTime("Asia/Kolkata", time.getTime()); return `${String(wall.hour).padStart(2, "0")}:${String(wall.minute).padStart(2, "0")}`; };
+const settings = (who: { cookie: string }, body: unknown) => call(notificationSettings.PUT, who, "/api/notifications/settings", { method: "PUT", body });
+const noon = new Date(Date.UTC(2026, 11, 30, 3, 0)); // a Wednesday, 08:30 in India
+const meetingId = await put("crm_meetings", { organization_id: orgA, crm_record_id: asha.record, person_id: asha.person, provider: "google_calendar", provider_booking_uid: key(), start_at: new Date(noon.getTime() + 2 * 3_600_000), end_at: new Date(noon.getTime() + 3 * 3_600_000), status: "booked" });
+const mails: { to: string; subject: string; text: string }[] = [];
+const mailer = { baseUrl: BASE, send: async (email: { to: string; subject: string; text: string }) => { mails.push(email); } };
+const brief = (time: Date, by: typeof mailer | null = mailer) => runInOrganization(orgA, () => sendBriefings(by as never, time));
+const bell = (user: string, kind: string) => rows<{ title: string; body: string; href: string; emailed_at: string | null }>(sql`select title, body, href, emailed_at from notifications where user_id = ${user} and kind = ${kind} order by created_at`);
+
+check("nobody gets a briefing until they ask", (await brief(noon)).added === 0);
+const saved = await settings(rep, { off: [], email: true, briefing: { at: "08:00", weekdays: true } });
+check("the choice is kept, with the time zone it is in", saved.status === 200 && saved.body.timeZone === "Asia/Kolkata" && (saved.body.briefing as { at: string }).at === "08:00", saved);
+check("too early and too late, nothing goes out", (await brief(new Date(noon.getTime() - 31 * 60_000))).added === 0 && (await brief(new Date(noon.getTime() + 3 * 3_600_000))).added === 0);
+const twice = await Promise.all([brief(noon), brief(noon)]);
+check("two processes at once give it once", twice[0].added + twice[1].added === 1 && mails.length === 1, { twice, mails: mails.length });
+const [told] = await bell(rep.id, "briefing");
+check("the bell has numbers and no names", /1 meeting/.test(told.body) && !/Asha|Delmar/.test(told.title + told.body) && told.href === "/today" && told.emailed_at !== null, told);
+check("the email goes to that person, with names, local times and links", mails[0].to === rep.email && mails[0].text.includes("10:30") && mails[0].text.includes("Asha Menon") && mails[0].text.includes(`${BASE}/crm/records/${asha.record}`), mails[0]);
+await runInOrganization(orgA, async () => { await sweepOrganization({ now: noon }); await sweepOrganization({ now: noon }); });
+check("the regular check does not take it back", (await bell(rep.id, "briefing")).length === 1);
+await settings(owner, { off: [], email: true, briefing: { at: "08:00", weekdays: true } });
+await rows(sql`update crm_records set owner_user_id = ${owner.id} where id = ${asha.record}`);
+const down = await brief(noon, { baseUrl: BASE, send: async () => { throw new Error("mail is down"); } });
+check("when its email fails the notice stays, un-emailed", down.failed === 1 && (await bell(owner.id, "briefing"))[0]?.emailed_at === null, down);
+await runInOrganization(orgA, () => emailNotices(mailer as never, new Date()));
+check("…and it goes with the next notification email", mails.some((one) => one.to === owner.email && one.text.includes("Your briefing for today")), mails.map((one) => one.subject));
+await rows(sql`update crm_records set owner_user_id = ${rep.id} where id = ${asha.record}`);
+await rows(sql`delete from crm_meetings where id = ${meetingId}`);
+await rows(sql`delete from notifications`);
+
+// --- people's own automations --------------------------------------------------------------
+const automationList = await import("@/app/api/crm/automations/route");
+const automationItem = await import("@/app/api/crm/automations/[id]/route");
+const automationRun = await import("@/app/api/crm/automations/[id]/run/route");
+const automationLeads = await import("@/app/api/crm/automations/[id]/leads/route");
+const automationCheck = await import("@/app/api/crm/automations/check/route");
+const { runAutomations, runDueAutomations } = await import("@/lib/automations/run.server");
+type View = import("@/lib/automations/rules").AutomationView;
+
+const old = new Date(now.getTime() - 30 * 86_400_000);
+const quiet = await lead("Quiet Kumar", rep.id);
+const written = await lead("Written Rao", rep.id);
+const meets = await lead("Meets Shah", rep.id);
+const marked = await lead("Marked Iyer", rep.id);
+const blocked = await lead("Blocked Das", rep.id);
+const closed = await lead("Closed Nair", rep.id);
+const theirs = await lead("Theirs Patel", owner.id);
+await rows(sql`update crm_records set created_at = ${old.toISOString()}::timestamptz where id <> ${asha.record}`);
+await rows(sql`update crm_records set last_outbound_at = ${minutes(-60).toISOString()}::timestamptz where id = ${written.record}`);
+await rows(sql`update crm_records set workflow_state = 'closed', closed_at = now() where id = ${closed.record}`).catch(() => rows(sql`update crm_records set workflow_state = 'closed' where id = ${closed.record}`));
+await put("crm_meetings", { organization_id: orgA, crm_record_id: meets.record, person_id: meets.person, provider: "google_calendar", provider_booking_uid: key(), start_at: minutes(3000), end_at: minutes(3030), status: "booked" });
+await put("people_contacted", { person_id: marked.person, marked_by_user_id: rep.id, marked_at: minutes(-5) });
+await put("crm_person_contact_policies", { person_id: blocked.person, do_not_contact: true, reason: "asked", source: "human", set_at: now });
+
+const slot = minutes(-10);
+const everyDay = { name: "Quiet leads", schedule: { days: [1, 2, 3, 4, 5, 6, 7], at: hhmm(slot) }, scope: { stageId: stage.id, quietDays: 14, owner: "mine" }, action: { kind: "task", title: "Call them", dueInDays: 1, assignTo: "me" }, maxLeads: 25 };
+const fits = await call(automationCheck.POST, rep, "/api/crm/automations/check", { method: "POST", body: everyDay });
+const namesOf = (reply: Reply) => ((reply.body.items ?? []) as { name: string }[]).map((one) => one.name);
+check("only my quiet lead fits: not one written to, meeting us, marked, blocked, closed or someone else's", JSON.stringify(namesOf(fits)) === '["Quiet Kumar"]', fits);
+const [foreign] = await rows<{ id: string }>(sql`select s.id from crm_subcategories s join crm_pipelines p on p.id = s.pipeline_id where p.organization_id = ${orgB} limit 1`);
+check("another organization's stage is refused", (await call(automationList.POST, rep, "/api/crm/automations", { method: "POST", body: { ...everyDay, scope: { ...everyDay.scope, stageId: foreign.id } } })).status === 400);
+const made = await call(automationList.POST, rep, "/api/crm/automations", { method: "POST", body: everyDay });
+const id = made.body.id as string;
+const due = (time: Date) => runInOrganization(orgA, () => runDueAutomations(time));
+check("saving one does not run it, though its time today has passed", made.status === 201 && (await due(new Date())).ran === 0);
+const tomorrow = new Date(slot.getTime() + 86_400_000 + 60_000);
+const ran = await Promise.all([due(tomorrow), due(tomorrow)]);
+const tasksOf = (record: string) => rows<{ title: string; assignee_user_id: string; automation_id: string | null }>(sql`select title, assignee_user_id, automation_id from crm_record_tasks where crm_record_id = ${record}`);
+check("at its next time it runs once, also with two processes", ran[0].ran + ran[1].ran === 1 && (await tasksOf(quiet.record)).length === 1, ran);
+const [task] = await tasksOf(quiet.record);
+check("the task is for the person it runs for", task.title === "Call them" && task.assignee_user_id === rep.id && task.automation_id === id, task);
+const [event] = await rows<{ actor_type: string; actor_ref: string }>(sql`select actor_type, actor_ref from crm_events where crm_record_id = ${quiet.record} and event_type = 'task.created'`);
+check("the lead's history says an automation did it, not a person", event.actor_type === "system" && event.actor_ref === "Quiet leads", event);
+const [note] = await bell(rep.id, "automation");
+check("the person is told, in numbers", note.body === "1 task added" && note.href === `/crm/automations?show=${id}`, note);
+await due(new Date(tomorrow.getTime() + 86_400_000));
+check("the same lead does not get it twice", (await tasksOf(quiet.record)).length === 1);
+await rows(sql`update crm_record_tasks set status = 'done', completed_at = now() where automation_id = ${id}`);
+await due(new Date(tomorrow.getTime() + 2 * 86_400_000));
+check("…nor soon after it was done", (await tasksOf(quiet.record)).length === 1);
+await due(new Date(tomorrow.getTime() + 20 * 86_400_000));
+check("…but again when the lead stays quiet for that long", (await tasksOf(quiet.record)).length === 2);
+
+const listOf = async (who: { cookie: string }) => ((await call(automationList.GET, who, "/api/crm/automations")).body.items ?? []) as View[];
+const mine = await listOf(rep);
+check("the list shows it with its last runs, newest first", mine.length === 1 && mine[0].runs.length === 4 && mine[0].runs[0].done >= 1 && mine[0].nextAt !== null, mine);
+const itemPath = `/api/crm/automations/${id}`;
+const patch = (who: { cookie: string }, enabled: boolean) => call(automationItem.PATCH, who, itemPath, { method: "PATCH", params: { id }, body: { enabled } });
+const peer = await account("Peer", orgA, "member");
+check("a colleague neither sees nor changes it; an owner does; another organization cannot", (await listOf(peer)).length === 0 && (await patch(peer, false)).status === 404 && (await call(automationRun.POST, peer, `${itemPath}/run`, { method: "POST", params: { id } })).status === 404
+  && (await call(automationLeads.GET, peer, `${itemPath}/leads`, { params: { id } })).status === 404 && (await listOf(owner)).length === 1 && (await listOf(outsider)).length === 0 && (await patch(outsider, false)).status === 404);
+check("an owner looking at it sees the leads of the person it is for", JSON.stringify(namesOf(await call(automationLeads.GET, owner, `${itemPath}/leads`, { params: { id } }))) === '["Quiet Kumar"]');
+await patch(rep, false);
+const far = new Date(tomorrow.getTime() + 60 * 86_400_000);
+check("switched off, it does not run", (await due(far)).ran === 0);
+await rows(sql`update automations set last_slot = ${old.toISOString()}::timestamptz where id = ${id}`);
+await patch(rep, true);
+check("switched on again, it waits for its next time", (await due(new Date())).ran === 0);
+const byHand = await call(automationRun.POST, rep, `${itemPath}/run`, { method: "POST", params: { id } });
+check("Run now works", byHand.status === 200 && (await listOf(rep))[0].runs.some((run) => run.manual));
+const tell = await call(automationList.POST, owner, "/api/crm/automations", { method: "POST", body: { ...everyDay, name: "Everyone's", scope: { stageId: null, quietDays: 14, owner: "anyone" }, action: { kind: "notify" } } });
+await call(automationRun.POST, owner, `/api/crm/automations/${tell.body.id}/run`, { method: "POST", params: { id: tell.body.id as string } });
+check("'Tell me' tells and adds nothing", (await bell(owner.id, "automation"))[0]?.body === "2 leads found" && (await tasksOf(theirs.record)).length === 0, await bell(owner.id, "automation"));
+process.env.PAUSE_AUTOMATIONS = "true";
+check("PAUSE_AUTOMATIONS stops them all", (await runAutomations(far)).organizations === 0);
+delete process.env.PAUSE_AUTOMATIONS;
+await rows(sql`delete from members where user_id = ${rep.id}`);
+await runAutomations(far);
+const [stopped] = await rows<{ enabled: boolean }>(sql`select enabled from automations where id = ${id}`);
+check("it stops when its person leaves the organization", stopped.enabled === false);
+await rows(sql`insert into members (organization_id, user_id, role, created_at) values (${orgA}, ${rep.id}, 'member', now())`);
+const messages = await rows<{ n: number }>(sql`select count(*)::int as n from crm_conversation_messages where direction = 'outbound'`);
+check("none of this wrote to a lead", messages[0].n === 0);
+await call(automationItem.DELETE, rep, itemPath, { method: "DELETE", params: { id } });
+check("deleting it keeps the tasks it added", (await tasksOf(quiet.record)).length >= 2 && (await tasksOf(quiet.record)).every((one) => one.automation_id === null) && (await listOf(rep)).length === 0);
+await rows(sql`delete from notifications`);
+
 // --- end -------------------------------------------------------------------------------
 console.log(failures ? `${failures} FAILED` : "All passed");
 process.exit(failures ? 1 : 0);

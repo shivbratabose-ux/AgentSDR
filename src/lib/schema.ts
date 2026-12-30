@@ -40,6 +40,8 @@ export * from "./writing/schema";
 // What each person was told, and what they want to be told (src/lib/notifications/).
 export * from "./notifications/schema";
 
+// People's own automations (src/lib/automations/).
+export * from "./automations/schema";
 // Data and privacy: how long data is kept, and who was erased (src/lib/privacy/).
 export * from "./privacy/schema";
 

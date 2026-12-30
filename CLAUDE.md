@@ -708,6 +708,13 @@ approval happens), `sweep.server.ts` (the job `notifications`, every 5 min,
 `PAUSE_NOTIFICATIONS`). Migration `scripts/create-notifications.ts`. Rules for
 changes here:
 
+- The daily briefing (`src/lib/briefing/`) is one notice a day from the same
+  job, built with `getToday` as that member. Its notice holds counts only; names
+  are in the email. Its kind stays out of `sweepOrganization`'s `kinds`.
+- Automations (`src/lib/automations/`, job `automations`, `PAUSE_AUTOMATIONS`)
+  may tell a person or add a task. Never add an action that writes to a lead:
+  that goes through drafts and approvals. Migration for both:
+  `scripts/add-briefing-and-automations.ts`.
 - A notice never disturbs what it is about: the approval hooks run after
   commit and swallow their errors.
 - One notice per person and `dedupe_key`. The key holds the due time, so work
