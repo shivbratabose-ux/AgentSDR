@@ -16,7 +16,7 @@ import {
 } from "@/lib/automations/rules";
 import { cn } from "@/utils/cn";
 import { ErrorState, fieldClass, LoadingRows, Select, SelectOption } from "./CrmLayout";
-import { crmFetch, errorMessage, formatDate } from "./crm-utils";
+import { crmFetch, errorMessage } from "./crm-utils";
 
 const NEW: AutomationInput = {
   name: "Quiet leads", maxLeads: 25, schedule: { days: [1], at: "09:00" }, scope: { stageId: null, quietDays: 14, owner: "mine" }, action: { kind: "notify" },
@@ -100,6 +100,7 @@ function AutomationCard({ item, data, busy, open, onSwitch, onRun, onEdit, onDel
   useEffect(() => { if (open) void look(); }, [open, look]);
   const stage = data.stages.find((one) => one.id === item.scope.stageId)?.label ?? null;
   const { action } = item;
+  const when = (at: string | Date) => new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short", timeZone: data.timeZone }).format(new Date(at));
 
   return (
     <Frame>
@@ -108,7 +109,7 @@ function AutomationCard({ item, data, busy, open, onSwitch, onRun, onEdit, onDel
       <FramePanel className="space-y-4">
         <p className="text-paragraph-sm text-text-sub-600">
           {action.kind === "notify" ? `Tells ${item.owner.name}.` : `Adds the task “${action.title}”, ${action.dueInDays ? `due after ${action.dueInDays} ${action.dueInDays === 1 ? "day" : "days"}` : "due the same day"}, for ${action.assignTo === "me" ? item.owner.name : "each lead's owner"}.`}
-          {" "}{item.nextAt ? `Next: ${new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short", timeZone: data.timeZone }).format(new Date(item.nextAt))}.` : "It is off."}
+          {" "}{item.nextAt ? `Next: ${when(item.nextAt)}.` : "It is off."}
         </p>
         <div className="flex flex-wrap gap-2">
           <Button.Root variant="neutral" mode="stroke" size="xsmall" disabled={busy} onClick={onRun}>Run now</Button.Root>
@@ -122,7 +123,7 @@ function AutomationCard({ item, data, busy, open, onSwitch, onRun, onEdit, onDel
           <ul aria-label="Latest runs" className="space-y-1 border-t border-stroke-soft-200 pt-3 text-paragraph-xs text-text-sub-600">
             {item.runs.map((run) => (
               <li key={run.id} className={cn("flex flex-wrap gap-x-2", run.status === "failed" && "text-error-base")}>
-                <span>{formatDate(run.at)}{run.manual ? " (by hand)" : ""}</span><span>{runText(run, action.kind === "task")}</span>
+                <span>{when(run.at)}{run.manual ? " (by hand)" : ""}</span><span>{runText(run, action.kind === "task")}</span>
               </li>
             ))}
           </ul>
