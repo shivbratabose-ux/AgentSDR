@@ -4,10 +4,11 @@ import { and, desc, eq, notInArray } from "drizzle-orm";
 import { members } from "@/lib/auth/schema";
 import { draftBody } from "@/lib/crm/draftEnvelope";
 import { crmDraftApprovals, crmDrafts, crmRecords } from "@/lib/crm/schema";
+import { CrmConfigurationValidationError } from "@/lib/crm/categories";
 import { db } from "@/lib/db";
 import { companies, people } from "@/lib/leads/schema";
 import { currentOrganizationId, inOrg } from "@/lib/tenancy/scope";
-import { learnedFrom, MAX_LEARNED_KEPT, pickLearned, type LearnedMessage, type LearnedResponse } from "./learning";
+import { hideDetails, learnedFrom, MAX_LEARNED_KEPT, MAX_LEARNED_LENGTH, MIN_LEARNED_LENGTH, pickLearned, type LearnedMessage, type LearnedResponse } from "./learning";
 import { writingLearnedMessages, writingProfiles } from "./schema";
 import type { WritingChannel } from "./style";
 
@@ -105,6 +106,33 @@ export async function setLearning(userId: string, enabled: boolean): Promise<voi
       target: [writingProfiles.organizationId, writingProfiles.userId],
       set: { learnFromSent: enabled, updatedAt: new Date() },
     });
+}
+
+/**
+ * The person's own correction of a learned message. The customer's details are
+ * removed again: this text is shown to the writer for other customers.
+ * False when it is not theirs.
+ */
+export async function correctLearned(userId: string, id: string, text: string): Promise<boolean> {
+  const body = text.trim();
+  if (body.length < MIN_LEARNED_LENGTH || body.length > MAX_LEARNED_LENGTH) {
+    throw new CrmConfigurationValidationError(`Write between ${MIN_LEARNED_LENGTH} and ${MAX_LEARNED_LENGTH} characters, or forget this message instead`);
+  }
+  const [row] = await db.select({
+    kind: writingLearnedMessages.kind, fullName: people.fullName, firstName: people.firstName, lastName: people.lastName, companyName: companies.name,
+  }).from(writingLearnedMessages)
+    .innerJoin(crmDrafts, eq(crmDrafts.id, writingLearnedMessages.draftId))
+    .innerJoin(crmRecords, eq(crmRecords.id, crmDrafts.crmRecordId))
+    .innerJoin(people, eq(people.id, crmRecords.personId))
+    .leftJoin(companies, eq(companies.id, people.companyId))
+    .where(and(mine(userId), eq(writingLearnedMessages.id, id))).limit(1);
+  if (!row) return false;
+  await db.update(writingLearnedMessages).set({
+    body: hideDetails(body, { names: [row.fullName, row.firstName, row.lastName], companies: [row.companyName] }),
+    // No longer the AI's draft as it was.
+    kind: row.kind === "approved" ? "written" : row.kind,
+  }).where(and(mine(userId), eq(writingLearnedMessages.id, id)));
+  return true;
 }
 
 /** Removes one of the person's own learned messages, or all of them. */

@@ -116,6 +116,7 @@
               "workspace/organizations",
               "workspace/two-factor",
               "workspace/privacy",
+              "workspace/memory",
               "workspace/ai-provider",
               "workspace/sending-rules",
               "workspace/notifications"

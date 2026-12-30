@@ -1,5 +1,6 @@
 import {
   RiBookOpenLine,
+  RiBrainLine,
   RiBuilding2Line,
   RiCalendarLine,
   RiCpuLine,
@@ -95,6 +96,7 @@ export const SETTINGS_NAV: { label: string; items: SettingsNavItem[] }[] = [
       { href: "/settings/instructions", label: "Instructions", icon: RiQuillPenLine },
       { href: "/settings/writing", label: "Writing style", icon: RiEditLine },
       { href: "/settings/knowledge", label: "Knowledge", icon: RiBookOpenLine },
+      { href: "/settings/memory", label: "Memory", icon: RiBrainLine },
       { href: "/settings/ai", label: "AI provider", icon: RiCpuLine },
     ],
   },

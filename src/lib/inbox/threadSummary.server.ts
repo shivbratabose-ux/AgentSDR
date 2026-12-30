@@ -8,6 +8,7 @@ import { db } from "@/lib/db";
 import { getPrompt } from "@/lib/observability/langfuse";
 import { fillPrompt } from "@/lib/prompts/template";
 import { resolveTemplates } from "@/lib/prompts/templates.server";
+import { correctedModel, wasCorrected } from "@/lib/memory/rules";
 import { currentOrganizationId, inOrg } from "@/lib/tenancy/scope";
 import { findCrmConversationForInboxContact } from "./crmContext.server";
 import { inboxContacts, inboxMessages, inboxThreadInsights } from "./schema";
@@ -111,12 +112,15 @@ export async function summarizeThread(
 async function writeSummary(contactId: string, thread: ThreadMessages, complete: SummaryCompletion = completeStructuredWithOpenRouter): Promise<void> {
   const { templates, prompts } = await resolveTemplates(SUMMARY_PROMPTS);
   const tool = await getPrompt("inbox/thread-summary-tool");
+  const [kept] = await db.select({ summary: inboxThreadInsights.summary, openPoints: inboxThreadInsights.openPoints, model: inboxThreadInsights.model })
+    .from(inboxThreadInsights).where(and(inOrg(inboxThreadInsights), eq(inboxThreadInsights.contactId, contactId))).limit(1);
+  const corrected = kept?.summary && wasCorrected(kept.model) ? { summary: kept.summary, openPoints: kept.openPoints } : null;
   let content: ReturnType<typeof readThreadSummary>;
   let model: string | null = null;
   try {
     const answer = await complete({
       systemPrompt: fillPrompt(templates["inbox/thread-summary-system"], {}),
-      userPrompt: fillPrompt(templates["inbox/thread-summary-user"], { context_json: summaryContext(thread.messages, new Date()) }),
+      userPrompt: fillPrompt(templates["inbox/thread-summary-user"], { context_json: summaryContext(thread.messages, new Date(), corrected) }),
       jsonSchema: summaryJsonSchema(),
       schemaName: "thread_summary",
       schemaDescription: tool.text,
@@ -126,7 +130,7 @@ async function writeSummary(contactId: string, thread: ThreadMessages, complete:
       trace: { name: "inbox-thread-summary", prompts: [...prompts, tool], metadata: { inboxContactId: contactId, messages: thread.messages.length } },
     });
     content = readThreadSummary(answer.text);
-    model = answer.model ?? null;
+    model = corrected ? correctedModel(answer.model) : answer.model ?? null;
   } catch (error) {
     throw summaryFailure(error);
   }

@@ -42,11 +42,17 @@ export function worthSummarizing(messages: readonly { bodyText: string | null }[
 }
 
 /** The conversation as the model reads it, oldest first, without quoted history. */
-export function summaryContext(messages: readonly SummaryMessage[], now: Date): string {
+export function summaryContext(
+  messages: readonly SummaryMessage[],
+  now: Date,
+  /** The kept summary, when a person corrected it: what they know must survive the next one. */
+  corrected: Pick<ThreadSummaryContent, "summary" | "openPoints"> | null = null,
+): string {
   const kept = [...messages].sort((a, b) => a.at.getTime() - b.at.getTime()).slice(-SUMMARY_MESSAGES_MAX);
   return JSON.stringify({
     today: now.toISOString().slice(0, 10),
     earlierMessagesLeftOut: messages.length - kept.length,
+    ...(corrected ? { lastSummaryCorrectedByAPerson: corrected } : {}),
     messages: kept.map((message) => ({
       from: message.from,
       sender: message.sender,

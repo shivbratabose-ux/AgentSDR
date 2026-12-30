@@ -81,3 +81,31 @@ export async function exportOrganization(actor: Actor): Promise<Uint8Array> {
   }, { isolationLevel: "repeatable read" });
   return pack(copies, `Everything your organization has in AgentSDR, copied on ${new Date().toISOString().slice(0, 10)}.\r\n\r\n${ABOUT_FILES}\r\n\r\nThis file holds personal details of many people. Keep it somewhere safe and delete it when you are done.\r\n`);
 }
+
+/** What the AI knows about how one member writes: their own settings, saved messages and learned messages. */
+export async function exportOwnMemory(userId: string): Promise<Uint8Array> {
+  const organizationId = currentOrganizationId();
+  const tables = await orgTables(db);
+  const mine = (column: string) => sql`organization_id = ${organizationId} and ${id(column)} = ${userId}`;
+  const copies = [
+    await copy(db, tables, "writing_profiles", mine("user_id")),
+    await copy(db, tables, "writing_templates", mine("created_by_user_id")),
+    await copy(db, tables, "writing_learned_messages", mine("user_id")),
+  ];
+  return pack(copies, `What AgentSDR's AI knows about how you write, copied on ${new Date().toISOString().slice(0, 10)}.\r\n\r\n${ABOUT_FILES}\r\n`);
+}
+
+/** The AI's conversation summaries and meeting notes. */
+export async function exportSharedMemory(actor: Actor): Promise<Uint8Array> {
+  const organizationId = currentOrganizationId();
+  const copies = await db.transaction(async (tx) => {
+    const tables = await orgTables(tx);
+    const found = [
+      await copy(tx, tables, "inbox_thread_insights", sql`organization_id = ${organizationId} and summary is not null`),
+      await copy(tx, tables, "call_recordings", sql`organization_id = ${organizationId} and ai_notes is not null`),
+    ];
+    await writeLog(tx, { action: "organization_exported", actor, counts: { rows: count(found) } });
+    return found;
+  }, { isolationLevel: "repeatable read" });
+  return pack(copies, `The summaries and notes AgentSDR's AI wrote, copied on ${new Date().toISOString().slice(0, 10)}.\r\n\r\n${ABOUT_FILES}\r\n\r\nThis file is about other people. Keep it somewhere safe and delete it when you are done.\r\n`);
+}
