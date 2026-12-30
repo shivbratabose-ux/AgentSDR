@@ -82,7 +82,7 @@ test("mail from someone who was erased is not stored anywhere", async () => {
     isErased: async (email) => email === "gone@example.net",
     storeInMasterInbox: async () => { throw new Error("must not be stored"); },
   });
-  assert.deepEqual(result, { leadId: null, skipped: true });
+  assert.deepEqual(result, { leadId: null, skipped: true, erased: true });
   assert.doesNotMatch(JSON.stringify(log.steps), /gone@/);
 });
 

@@ -411,7 +411,7 @@ export async function ingestGmailReply(
 
   if (await (options.isErased ?? ((email: string) => isErased({ emails: [email] })))(msg.fromEmail)) {
     log.info("The sender was erased at their request: the message stays in the mailbox only");
-    return { leadId: null, skipped: true as const };
+    return { leadId: null, skipped: true as const, erased: true as const };
   }
 
   // Gmail's INBOX also receives Smartlead warm-up-pool exchanges. Ignore only

@@ -35,7 +35,10 @@ export async function deleteOrganization(ctx: OrgContext, typedName: unknown): P
     select recording_key as key, true as call from call_sessions where organization_id = ${organizationId} and recording_key is not null
     union all select profile_key, false from calling_stations where organization_id = ${organizationId} and profile_key is not null
     union all select jsonb_array_elements_text(pending_files), false from privacy_log where organization_id = ${organizationId}`);
-  if (stored.length && (await isPlatformConnected("r2"))) {
+  if (stored.length) {
+    if (!(await isPlatformConnected("r2"))) {
+      throw new CrmConflictError(`${stored.length} recording files are in storage that is not connected, and nothing would point to them afterwards. Reconnect the storage first. Nothing was deleted.`);
+    }
     const left = await deleteFiles(stored.flatMap((file) => (file.call ? filesOf(file.key) : [file.key])));
     if (left.length) throw new CrmConflictError(`${left.length} recording files could not be deleted from storage. Nothing else was deleted. Check the storage connection and try again.`);
   }

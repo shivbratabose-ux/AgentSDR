@@ -31,6 +31,8 @@ const { orgTables } = await import("@/lib/privacy/orgTables.server");
 const { exportOrganization, exportPerson } = await import("@/lib/privacy/export.server");
 const { applyRetention, retentionPreview, saveRetention } = await import("@/lib/privacy/retention.server");
 const { allowAgain, erasePersonOnRequest, findPeople } = await import("@/lib/privacy/requests.server");
+const { DELETE: deleteOrganizationRoute } = await import("@/app/api/settings/privacy/organization/route");
+const { NextRequest } = await import("next/server");
 const { deleteOrganization } = await import("@/lib/privacy/deletion.server");
 const { isErased } = await import("@/lib/privacy/erased.server");
 const { upsertPerson, withLeadTransaction } = await import("@/lib/leads/records");
@@ -326,6 +328,19 @@ const { importRowsForCampaign } = await import("@/lib/outreach/leadImport");
 const listCampaign = await put("outreach_campaigns", { organization_id: orgA, name: "List" });
 const list = await inA(() => importRowsForCampaign(listCampaign, [{ email: EMAIL, customFields: {} }, { email: "new-address@x.example", linkedinUrl: `https://linkedin.com/in/${SLUG}`, customFields: {} }, { email: "fine@x.example", customFields: {} }] as never, { source: "csv", filename: null, mapping: {} } as never));
 check("a spreadsheet with them in it still imports everyone else", "imported" in list && list.imported === 1 && list.skippedSuppressed === 2, list);
+const { importSpreadsheetLeads } = await import("@/lib/linkedin/importLeads");
+const linkedinCampaign = await put("Campaign", { id: key() + orgA, name: "LI list", updatedAt: now, organizationId: orgA });
+const linkedinList = await inA(() => importSpreadsheetLeads([
+  { "LinkedIn URL": `https://www.linkedin.com/in/${SLUG}`, "First Name": "Zephyrine", "Last Name": "Quillmarker" },
+  { "LinkedIn URL": "https://www.linkedin.com/in/someone-else-entirely", "First Name": "Someone" },
+], { campaignId: linkedinCampaign }));
+check("a LinkedIn list skips them and imports the rest", linkedinList.created === 1 && JSON.stringify(linkedinList).includes("erased"), linkedinList);
+const { syncMailboxInbox } = await import("@/lib/outreach/gmailSync");
+const syncBox = await put("outreach_mailboxes", { organization_id: orgA, email_address: "sync@us.example", last_history_id: "1", status: "connected" });
+const synced = await inA(() => syncMailboxInbox(syncBox, { fetch: (async () => ({ newHistoryId: "2", messages: [{
+  gmailMessageId: key(), threadId: key(), fromEmail: EMAIL, fromName: NAME, toEmail: "sync@us.example", to: [], cc: [], replyTo: [], ccEmails: [], subject: NAME, bodyText: NAME, messageId: "<m@x>", inReplyTo: null, internalDate: now,
+}] })) as never }));
+check("mailbox sync stores nothing of a new mail from them, and moves on", synced.synced === 0 && !("error" in synced) && (await rows<{ last_history_id: string }>(sql`select last_history_id from outreach_mailboxes where id = ${syncBox}`))[0].last_history_id === "2", synced);
 check("still nothing after all of that", Object.keys(minus(await traces(), onlyB)).length === 0, minus(await traces(), onlyB));
 check("the other organization can still add them", !(await runInOrganization(orgB, () => isErased({ emails: [EMAIL], linkedin: [SLUG] }))));
 check("allowing an unknown address again says so", (await inA(() => allowAgain(asOwner, "nobody@x.example"))) === null);
@@ -367,13 +382,34 @@ check("someone cleaned up can come back, unless they had opted out", !(await inA
 const { accountDeletionBlockers } = await import("@/lib/privacy/account.server");
 check("the only owner cannot delete their account", (await accountDeletionBlockers(owner.id)).map((item) => item.reason).join() === "sole_owner");
 check("a member can", (await accountDeletionBlockers(member.id)).length === 0);
+// Everything a colleague can have left their mark on.
+const usersLinks = await rows<{ t: string; c: string; d: string }>(sql`select k.conrelid::regclass::text as t, a.attname as c, k.confdeltype as d from pg_constraint k
+  join pg_attribute a on a.attrelid = k.conrelid and a.attnum = k.conkey[1] where k.contype = 'f' and k.confrelid = 'users'::regclass`);
+check("no link to a user can block deleting them", usersLinks.length > 20 && usersLinks.every((item) => item.d === "c" || item.d === "n"), usersLinks);
+await rows(sql`update crm_draft_approvals set status = 'approved', decided_at = now(), decided_by_user_id = ${member.id}, decided_by_name = 'Mo' where draft_id in (select d.id from crm_drafts d join crm_records r on r.id = d.crm_record_id where r.organization_id = ${orgA})`);
+await rows(sql`update crm_records set owner_user_id = ${member.id} where organization_id = ${orgA}`);
+await rows(sql`update crm_record_tasks set assignee_user_id = ${member.id} where organization_id = ${orgA}`);
+await rows(sql`update crm_pipelines set default_owner_user_id = ${member.id} where organization_id = ${orgA}`);
+await rows(sql`update people_contacted set marked_by_user_id = ${member.id} where person_id = ${a.colleague}`);
+await rows(sql`update privacy_log set user_id = ${member.id} where organization_id = ${orgA}`);
+await rows(sql`update privacy_settings set updated_by = ${member.id} where organization_id = ${orgA}`);
+await rows(sql`update writing_learned_messages set user_id = ${member.id} where organization_id = ${orgA}`);
+await rows(sql`update notifications set user_id = ${member.id} where organization_id = ${orgA}`);
+await rows(sql`update member_connections set user_id = ${member.id} where organization_id = ${orgA}`);
+const beforeLeaving = await countsOf(orgA);
 const signIn = await auth.api.signInEmail({ body: { email: member.email, password: "privacy-test-password" }, returnHeaders: true });
 const cookie = signIn.headers.getSetCookie().map((value) => value.split(";")[0]).join("; ");
 const remove = (password: string) => auth.handler(new Request("http://localhost:3000/api/auth/delete-user", { method: "POST", headers: { "content-type": "application/json", origin: "http://localhost:3000", cookie }, body: JSON.stringify({ password }) }));
 check("not with the wrong password", !(await remove("wrong-password")).ok && (await rows(sql`select 1 from users where id = ${member.id}`)).length === 1);
 check("their account and sign-ins go", (await remove("privacy-test-password")).ok && (await rows(sql`select 1 from users where id = ${member.id} union all select 1 from sessions where user_id = ${member.id} union all select 1 from members where user_id = ${member.id}`)).length === 0);
+const afterLeaving = await countsOf(orgA);
+const theirsAlone = ["writing_learned_messages", "notifications", "member_connections", "calendar_events"];
+check("the organization's rows stay, approvals included; only their own settings and calendar go",
+  Object.entries(beforeLeaving).every(([name, n]) => theirsAlone.includes(name) || afterLeaving[name] === n)
+  && (await rows(sql`select 1 from crm_draft_approvals where decided_by_name = 'Mo' and status = 'approved'`)).length === 1,
+  [beforeLeaving, afterLeaving]);
 const ownerSignIn = await auth.api.signInEmail({ body: { email: owner.email, password: "privacy-test-password" }, returnHeaders: true });
-const ownerCookie = ownerSignIn.headers.getSetCookie().map((value) => value.split(";")[0]).join("; ");
+const ownerCookie = ownerSignIn.headers.getSetCookie().filter((value) => !value.includes("session_data")).map((value) => value.split(";")[0]).join("; ");
 const direct = await auth.handler(new Request("http://localhost:3000/api/auth/organization/delete", { method: "POST", headers: { "content-type": "application/json", origin: "http://localhost:3000", cookie: ownerCookie }, body: JSON.stringify({ organizationId: orgA }) }));
 check("the built-in organization deletion is off", !direct.ok, String(direct.status));
 
@@ -393,9 +429,24 @@ const holding = async (org: string) => {
   return names;
 };
 check("an organization with something in every table…", Object.keys(await countsOf(orgC)).length > 55, Object.keys(await countsOf(orgC)).length);
-await runInOrganization(orgC, () => deleteOrganization(context(orgC, owner, "owner"), " charlie "));
+await rows(sql`update sessions set active_organization_id = ${orgC} where user_id = ${owner.id}`);
+const removeC = async (body: object) => {
+  const response = await deleteOrganizationRoute(new NextRequest("http://localhost:3000/api/settings/privacy/organization", {
+    method: "DELETE", headers: { "content-type": "application/json", origin: "http://localhost:3000", host: "localhost:3000", "sec-fetch-site": "same-origin", cookie: ownerCookie }, body: JSON.stringify(body),
+  }));
+  return { status: response.status, body: (await response.json()) as { error?: string; deleted?: boolean } };
+};
+const wrong = await removeC({ name: "Charlie", password: "wrong-password" });
+check("over the web: the wrong password is refused", wrong.status === 403 && /password/.test(wrong.body.error ?? ""), wrong);
+const unconnected = await removeC({ name: "Charlie", password: "privacy-test-password" });
+check("…the right one gets through, and recordings in unconnected storage stop it", unconnected.status === 409 && /Reconnect/.test(unconnected.body.error ?? "") && (await rows(sql`select 1 from people where organization_id = ${orgC}`)).length > 0, unconnected);
+await rows(sql`update call_sessions set status = 'no_recording', recording_key = null where organization_id = ${orgC}`);
+const removed = await removeC({ name: " charlie ", password: "privacy-test-password" });
+check("…and without them it is deleted", removed.status === 200 && removed.body.deleted === true, removed);
 check("…is deleted without a row left", (await holding(orgC)).length === 0, await holding(orgC));
 check("the others are whole, and people keep their accounts", JSON.stringify([await countsOf(orgA), await countsOf(orgB)]) === JSON.stringify([inA2, inB]) && (await rows(sql`select 1 from users where id = ${owner.id}`)).length === 1);
+await rows(sql`update call_sessions set status = 'no_recording', recording_key = null where status = 'recorded'`);
+await rows(sql`update privacy_log set pending_files = '[]'::jsonb`);
 await runInOrganization(orgB, () => deleteOrganization(context(orgB, other, "owner"), "Bravo")).catch(() => {});
 await inA(() => deleteOrganization(asOwner, "Alpha")).catch(() => {});
 await runInOrganization(orgB, () => deleteOrganization(context(orgB, other, "owner"), "Bravo")).catch(() => {});
