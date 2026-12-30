@@ -4,11 +4,12 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { RiMenuLine } from "@remixicon/react";
+import { RiMenuLine, RiSparkling2Line } from "@remixicon/react";
 
 import { Logo } from "@/components/brand/Logo";
 import Sidebar from "@/components/Sidebar";
 import { SessionGate } from "@/components/auth/SessionGate";
+import { AssistantPanel, openAssistant } from "@/components/assistant/AssistantPanel";
 import { BackupWarning } from "@/components/backups/BackupWarning";
 import { DemoBanner } from "@/components/demo/DemoProvider";
 import { NotificationBell } from "@/components/nav/NotificationBell";
@@ -71,6 +72,14 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         <NotificationBell side="bottom" align="end" className="size-9" />
         <button
           type="button"
+          onClick={openAssistant}
+          aria-label="Ask AgentSDR"
+          className="flex size-9 items-center justify-center rounded-lg text-text-sub-600 outline-none ring-1 ring-inset ring-stroke-soft-200 transition hover:bg-bg-weak-50 focus-visible:ring-2 focus-visible:ring-primary-base"
+        >
+          <RiSparkling2Line className="size-5" />
+        </button>
+        <button
+          type="button"
           onClick={() => setDrawerOpen(true)}
           aria-label="Open menu"
           className="flex size-9 items-center justify-center rounded-lg text-text-sub-600 outline-none ring-1 ring-inset ring-stroke-soft-200 transition hover:bg-bg-weak-50 focus-visible:ring-2 focus-visible:ring-primary-base"
@@ -101,6 +110,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       <div className="relative min-h-0 min-w-0 flex-1 overflow-y-auto">{children}</div>
     </div>
     </div>
+    <AssistantPanel />
     </SessionGate>
   );
 }

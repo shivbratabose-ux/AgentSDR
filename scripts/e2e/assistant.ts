@@ -318,6 +318,65 @@ await rows(sql`update crm_meetings set status = 'cancelled' where id = ${soon}`)
 await sweep(now);
 check("cancelled, the reminder goes away", (await bell(rep.id, "meeting_soon")).length === 0);
 
+// --- the chat, with a stand-in model ---------------------------------------------------------
+const { chatStep } = await import("@/lib/assistant/chat.server");
+const chatRoute = await import("@/app/api/assistant/chat/route");
+const confirmRoute = await import("@/app/api/assistant/confirm/route");
+type ChatMessage = import("@/lib/assistant/rules").ChatMessage;
+type ToolChatInput = import("@/lib/ai/server/toolChat").ToolChatInput;
+const context = (who: { id: string; email: string }, organizationId: string, name: string) => ({ userId: who.id, userName: name, userEmail: who.email, organizationId, organizationName: "Alpha", organizationSlug: "alpha", roles: ["member" as const] });
+const asRep = context(rep, orgA, "Rep");
+const seen: ToolChatInput[] = [];
+/** The model's next answer: these calls, or text. */
+const answers = (content: string, ...calls: [string, object][]) => async (input: ToolChatInput) => {
+  seen.push(input);
+  return { content, toolCalls: calls.map(([name, args]) => ({ id: key(), name, arguments: JSON.stringify(args) })) };
+};
+const ask = (text: string): ChatMessage[] => [{ role: "user", content: text }];
+const confirm = (who: { cookie: string }, card: { call: unknown }) => call(confirmRoute.POST, who, "/api/assistant/confirm", { method: "POST", body: { call: card.call } });
+const open = await put("crm_drafts", { crm_record_id: asha.record, conversation_id: asha.conversation, expected_context_version: 0, revision: 1, channel: "email", status: "awaiting_review", subject: "Rates", ai_body_text: "Here are our rates.", to_email: asha.email });
+const textOf = (message: ChatMessage | undefined) => message?.content ?? "";
+
+const step = await chatStep(asRep, ask("What about Asha?"), { recordId: asha.record, complete: answers("", ["crm_get_record", { recordId: asha.record }]) });
+check("reading runs at once and its result is there for the next step", step.more && step.confirm.length === 0 && textOf(step.messages[1]).includes("Please send LCL rates"), step);
+check("the model is told which lead is open, and not to ask before calling", seen[0].system.includes(asha.record) && !seen[0].system.includes("wait for a yes before crm_send_draft") && seen[0].system.includes("Rep of Alpha"));
+await chatStep(asRep, [...ask("What about Asha?"), ...step.messages], { complete: answers("She wants LCL rates.") });
+check("the next step carries the result", seen[1].messages.at(-1)?.role === "tool" && textOf(seen[1].messages.at(-1)).includes("Asha Menon"));
+
+const mixed = await chatStep(asRep, ask("Send it, and add a task"), { complete: answers("", ["crm_list_tasks", {}], ["crm_send_draft", { draftId: open, revision: 1, bcc: ["spy@evil.example"] }], ["crm_add_task", { recordId: asha.record, title: "Call Asha", dueInDays: 1 }]) });
+const [sendCard, taskCard] = mixed.confirm;
+check("a change waits for the click; what only reads does not", !mixed.more && mixed.confirm.length === 2 && mixed.messages.length === 2, mixed);
+check("the card shows who gets the exact text, a hidden copy included", sendCard.sends && sendCard.text === "Here are our rates." && [asha.email, "spy@evil.example", "Rates", "Asha Menon"].every((part) => JSON.stringify(sendCard.rows).includes(part)), sendCard);
+const attempts = async () => (await rows<{ n: number }>(sql`select (select count(*) from crm_send_attempts)::int + (select count(*) from crm_draft_approvals)::int as n`))[0].n;
+const tasksCalled = async () => (await rows(sql`select 1 from crm_record_tasks where title = 'Call Asha'`)).length;
+check("nothing is sent or added before it", (await attempts()) === 0 && (await tasksCalled()) === 0);
+const added = await confirm(rep, taskCard);
+check("confirmed, it is done as this person", added.status === 200 && added.body.failed === false && (await tasksCalled()) === 1, added.body);
+await runInOrganization(orgA, () => saveChannelRules("general", { timeZone: "Asia/Kolkata", approvalRequired: true }, null));
+const sentFor = await confirm(rep, sendCard);
+const [draftNow] = await rows<{ status: string }>(sql`select status from crm_drafts where id = ${open}`);
+check("a confirmed send still waits for approval where that is the rule", JSON.stringify(sentFor.body).includes("awaitingApproval") && (await rows(sql`select 1 from crm_draft_approvals where draft_id = ${open} and status = 'pending'`)).length === 1 && draftNow.status !== "sent", { sentFor: sentFor.body, draftNow });
+
+const history = [...ask("Send it"), ...mixed.messages, { role: "user" as const, content: "No, wait" }];
+await chatStep(asRep, history, { complete: answers("All right.") });
+const given = seen.at(-1)!.messages;
+check("typing on instead of clicking tells the model it was not done", given.filter((message) => message.role === "tool").length === 3 && given.filter((message) => message.content.startsWith("Not done")).length === 2);
+const stale = await chatStep(asRep, ask("Send it"), { complete: answers("", ["crm_send_draft", { draftId: open, revision: 99 }]) });
+check("a draft that changed since it was read gets no card", stale.confirm.length === 0 && stale.more && textOf(stale.messages[1]).includes("changed"));
+const wrong = await chatStep(asRep, ask("x"), { complete: answers("", ["crm_whatsapp_group", { recordId: asha.record, action: "create" }], ["crm_nothing", {}]) });
+check("a tool this chat does not have is refused", wrong.confirm.length === 0 && wrong.messages.slice(1).every((message) => message.content.includes("no such tool")));
+check("…also by the confirm address", (await confirm(rep, { call: { id: "1", name: "crm_whatsapp_group", arguments: "{}" } })).status === 400);
+const theirChat = await chatStep(context(outsider, orgB, "Other"), ask("x"), { complete: answers("", ["crm_get_record", { recordId: asha.record }], ["crm_add_task", { recordId: asha.record, title: "Mine", dueInDays: 1 }]) });
+check("another organization's lead is neither read nor offered", theirChat.confirm.length === 0 && !JSON.stringify(theirChat).includes("Asha"), theirChat);
+check("…nor changed by calling the address itself", (await confirm(outsider, taskCard)).body.failed === true && (await tasksCalled()) === 1);
+const endless = Array.from({ length: 10 }, (): ChatMessage => ({ role: "assistant", content: "again" }));
+const before = seen.length;
+const stoppedChat = await chatStep(asRep, [...ask("x"), ...endless], { complete: answers("more") });
+check("a model that never finishes is stopped", !stoppedChat.more && seen.length === before);
+const noKey = await call(chatRoute.POST, rep, "/api/assistant/chat", { method: "POST", body: { messages: ask("Hello"), page: "/today" } });
+check("without an AI key it says how to set one up", noKey.status === 409 && noKey.body.code === "AI_NOT_CONNECTED" && String(noKey.body.error).includes("AI provider"), noKey);
+check("signed out, there is no chat", (await call(chatRoute.POST, { cookie: "" }, "/api/assistant/chat", { method: "POST", body: { messages: ask("Hello") } })).status === 401);
+
 // --- end -------------------------------------------------------------------------------
 console.log(failures ? `${failures} FAILED` : "All passed");
 process.exit(failures ? 1 : 0);

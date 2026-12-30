@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { isOffered, needsConfirmation } from "@/lib/assistant/rules";
 import { isApiKeyAuthorization } from "./caller";
 import { mcpHandler } from "./server";
 
@@ -36,6 +37,17 @@ describe("AgentSDR MCP server", () => {
     expect(result!.instructions).toContain("crm_list_records");
     expect(result!.instructions).toContain("crm_get_writing_guide");
     expect(result!.instructions).toContain("cannot be undone");
+  });
+
+  test("in the app's own chat only these run without the person's click; a new tool has to be added here on purpose", async () => {
+    const { result } = await rpc("tools/list", {}, { caller: FULL });
+    const offered = (result!.tools as Tool[]).filter((tool) => isOffered(tool.name));
+    expect(offered.filter((tool) => !needsConfirmation(tool)).map((tool) => tool.name).sort()).toEqual([
+      "crm_get_call", "crm_get_knowledge", "crm_get_meeting_answer_options", "crm_get_record", "crm_get_writing_guide", "crm_list_approvals",
+      "crm_list_members", "crm_list_records", "crm_list_referrals", "crm_list_stages", "crm_list_tasks",
+    ]);
+    // The one that reaches a lead: its card shows who gets what.
+    expect(offered.filter((tool) => tool.annotations.openWorldHint).map((tool) => tool.name)).toEqual(["crm_send_draft"]);
   });
 
   test("lists the CRM tools, each annotated", async () => {

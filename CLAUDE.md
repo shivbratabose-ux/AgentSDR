@@ -715,6 +715,11 @@ changes here:
   may tell a person or add a task. Never add an action that writes to a lead:
   that goes through drafts and approvals. Migration for both:
   `scripts/add-briefing-and-automations.ts`.
+- The in-app chat (`src/lib/assistant/`) calls the MCP tools in-process as the
+  signed-in person. Only a tool with `readOnlyHint: true` runs without a click;
+  the test in `src/lib/mcp/server.test.ts` lists them. The confirm card is built
+  by `card.server.ts` from the call and the database, never from the model's
+  words. Chats are not stored: a table of them would hold lead data.
 - A notice never disturbs what it is about: the approval hooks run after
   commit and swallow their errors.
 - One notice per person and `dedupe_key`. The key holds the due time, so work

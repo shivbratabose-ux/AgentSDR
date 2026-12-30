@@ -12,6 +12,7 @@
  *
  * Pure text and import-free beyond the domain lists, so client code may read it.
  */
+import { ASSISTANT_PROMPTS } from "./assistant";
 import { CALLS_PROMPTS } from "./calls";
 import { CRM_PROMPTS } from "./crm";
 import { GRID_PROMPTS } from "./grid";
@@ -26,6 +27,7 @@ import { WRITING_PROMPTS } from "./writing";
 
 export const PROMPTS = {
   ...SHARED_PROMPTS,
+  ...ASSISTANT_PROMPTS,
   ...CRM_PROMPTS,
   ...GRID_PROMPTS,
   ...INBOX_PROMPTS,

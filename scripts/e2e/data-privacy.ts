@@ -131,7 +131,9 @@ async function fill(org: string, userId: string): Promise<{ person: string; coll
     for (const [kind, entity_type, entity_id] of [["classification", "message", inbound], ["initial_draft", "classification", classification], ["due_followup_draft", "sequence_step_run", stepRun]]) {
       await put("crm_jobs", { ...o, kind, entity_type, entity_id, idempotency_key: key(), payload: { about } });
     }
-    await put("crm_record_tasks", { ...o, crm_record_id: record, title: about, due_at: now, status: "done", completed_at: daysAgo(900) });
+    const automation = await put("automations", { ...o, user_id: userId, name: "Quiet leads", schedule: { weekdays: [1], time: "09:00" }, scope: { stageId: null, quietDays: 14, owner: "me" }, action: { kind: "notify" }, last_slot: now });
+    await put("automation_runs", { ...o, automation_id: automation, status: "ok", found: 1, done: 1 });
+    await put("crm_record_tasks", { ...o, crm_record_id: record, automation_id: automation, title: about, due_at: now, status: "done", completed_at: daysAgo(900) });
     await put("crm_referrals", { ...o, crm_record_id: record, referrer_person_id: who, source_message_id: inbound, source: "ai", name: "Someone Else", email: mine ? `third${++serial}@x.example` : EMAIL });
     const [event] = await rows<{ id: string }>(sql`insert into calendar_events (organization_id, connection_id, google_event_id, title, start_at, end_at, organizer_email, attendees, external_emails, person_id)
       values (${org}, ${connection}, ${key()}, ${`Call with ${NAME}`}, now(), now(), ${EMAIL}, ${JSON.stringify([{ email: EMAIL, name: NAME }, ...(mine ? [] : [{ email, name }])])}::text::jsonb,
@@ -357,6 +359,7 @@ check("…and their opt-out still stands", await inA(() => isSuppressed(EMAIL)))
 
 // --- everything -----------------------------------------------------------------------------------
 const zip = readZip(await inA(() => exportOrganization(null)));
+check("…and the automations with their runs", Boolean(zip["automations.csv"]?.includes("Quiet leads") && zip["automation-runs.csv"]), Object.keys(zip));
 check("the full export has the colleague, the team and the pipelines", zip["people.csv"].includes("raj@") && zip["team.csv"].includes("olive@") && Boolean(zip["stages.csv"] && zip["sequence-steps.csv"]));
 check("…no secret and nothing of another organization", !/TOPSECRET|HASH/.test(JSON.stringify(zip)) && !JSON.stringify(zip).includes(b.colleague));
 

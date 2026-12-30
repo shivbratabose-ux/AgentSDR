@@ -120,7 +120,8 @@
               "workspace/ai-provider",
               "workspace/sending-rules",
               "workspace/notifications",
-              "workspace/automations"
+              "workspace/automations",
+              "workspace/ask"
             ]
           },
           {

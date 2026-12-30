@@ -19,6 +19,7 @@ import {
   RiSettings3Line,
   RiShieldCheckLine,
   RiSideBarLine,
+  RiSparkling2Line,
   RiChat3Line,
 } from "@remixicon/react";
 
@@ -27,6 +28,7 @@ import { authClient, useActiveOrganization, useListOrganizations, useSession } f
 import * as Dropdown from "@/components/alignui/dropdown";
 import * as Tooltip from "@/components/alignui/tooltip";
 import { SETTINGS_HOME } from "@/components/settings/settingsNav";
+import { openAssistant } from "@/components/assistant/AssistantPanel";
 import { CommandPalette } from "@/components/nav/CommandPalette";
 import { NotificationBell } from "@/components/nav/NotificationBell";
 import { useNavBadges } from "@/components/nav/navBadges";
@@ -407,6 +409,22 @@ export default function Sidebar({ mobile = false, onClose }: { mobile?: boolean;
               <RiSearchLine className="size-4 shrink-0" />
               <span className="flex-1 text-left">Search or jump to…</span>
               <kbd className="rounded bg-bg-weak-50 px-1.5 text-label-xs text-text-soft-400 ring-1 ring-inset ring-stroke-soft-200">⌘K</kbd>
+            </button>
+          )}
+        </div>
+
+        <div className="shrink-0 px-3 pb-2">
+          {collapsed ? (
+            <RailTip label="Ask AgentSDR (Ctrl J)">
+              <button type="button" onClick={openAssistant} aria-label="Ask AgentSDR" className={cn(rowBase, rowState(false), "h-9 justify-center")}>
+                <RiSparkling2Line className="size-[18px] text-text-soft-400" />
+              </button>
+            </RailTip>
+          ) : (
+            <button type="button" onClick={() => { onClose?.(); openAssistant(); }} className={cn(rowBase, rowState(false), "h-9 px-2")}>
+              <RiSparkling2Line className="size-[18px] shrink-0 text-text-soft-400" />
+              <span className="flex-1 text-left">Ask AgentSDR</span>
+              {!mobile && <kbd className="rounded bg-bg-weak-50 px-1.5 text-label-xs text-text-soft-400 ring-1 ring-inset ring-stroke-soft-200">Ctrl J</kbd>}
             </button>
           )}
         </div>
