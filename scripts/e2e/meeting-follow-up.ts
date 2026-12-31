@@ -24,10 +24,11 @@ const { ensureCrmDefaults } = await import("@/lib/crm/defaults");
 const { ingestInboundReply } = await import("@/lib/crm/conversations");
 const { discardDraft, generateFallbackDraft, regenerateDraft } = await import("@/lib/crm/drafts");
 const { draftMeetingFollowUp } = await import("@/lib/crm/meetingFollowUp.server");
+const { createSequence, publishSequence, startFollowUpsInTransaction, assignSubcategorySequence } = await import("@/lib/crm/sequences");
 const { scheduleFollowUpOn } = await import("@/lib/crm/operations");
 const { getOrCreateCrmRecordForCall } = await import("@/lib/crm/records");
 const { withCrmTransaction } = await import("@/lib/crm/repository");
-const { crmConversations, crmConversationMessages, crmDrafts, crmMeetings, crmRecords } = await import("@/lib/crm/schema");
+const { crmConversations, crmConversationMessages, crmDrafts, crmMeetings, crmRecords, crmSequenceRuns, crmSequenceStepRuns, crmSubcategories } = await import("@/lib/crm/schema");
 const { sendDraft } = await import("@/lib/crm/send");
 const { setPersonDoNotContactInTransaction } = await import("@/lib/crm/policies");
 const { callRecordings } = await import("@/lib/meetings/schema");
@@ -199,6 +200,49 @@ await check("a scheduled follow-up survives a discard, a failure and a send", ()
   await ask(ref);
   await send((await draftsOf(lead.recordId))[0]!);
   assert.deepEqual(await waits(), ["waiting", at.getTime()], "sent");
+}));
+
+await check("a running sequence: a later step stays put on discard, and the sent email counts as it", () => scoped(async () => {
+  const { pipelineId } = await ensureCrmDefaults();
+  const step = (name: string, delayMinutes: number) => ({ name, delayMinutes, subjectTemplate: null, bodyTemplate: null, aiInstructions: name, knowledgeTags: [] });
+  const sequence = await createSequence({ name: `After ${token}`, description: null, steps: [step("Reply", 0), step("Second", 3 * 1440), step("Third", 5 * 1440)] });
+  await publishSequence(sequence.id);
+  const [stage] = await db.select().from(crmSubcategories).where(and(eq(crmSubcategories.pipelineId, pipelineId), eq(crmSubcategories.key, "demo_request"))).limit(1);
+  const lead = await writingLead();
+  await db.update(crmRecords).set({ subcategoryId: stage!.id, categoryKey: stage!.categoryKey, categorySource: "human" }).where(eq(crmRecords.id, lead.recordId));
+  const record = await recordOf(lead.recordId);
+  const [conversation] = await db.select().from(crmConversations).where(eq(crmConversations.crmRecordId, record.id));
+  await assignSubcategorySequence(stage!.id, { sequenceId: sequence.id });
+  const { sequenceRun: started } = await withCrmTransaction((tx) => startFollowUpsInTransaction(tx, {
+    recordId: record.id, conversationId: conversation!.id, triggerMessageId: record.latestInboundMessageId!, expectedContextVersion: record.contextVersion, actorType: "ai",
+  }));
+  const steps = async () => (await db.select().from(crmSequenceStepRuns).where(eq(crmSequenceStepRuns.sequenceRunId, started!.run.id)))
+    .filter((item) => item.status !== "skipped").sort((a, b) => a.dueAt.getTime() - b.dueAt.getTime());
+  const state = async () => { const now = await recordOf(record.id); return [now.workflowState, now.nextActionAt?.getTime() ?? null]; };
+  const waiting = await state();
+  assert.equal(waiting[0], "waiting");
+  assert.ok(waiting[1], "the second step is ahead");
+
+  const ref = await addMeeting(lead);
+  await ask(ref);
+  await discardDraft({ draftId: (await draftsOf(record.id))[0]!.id });
+  assert.deepEqual(await state(), waiting, "discarded");
+  assert.ok((await steps()).some((item) => item.status === "scheduled" && item.dueAt.getTime() === waiting[1]));
+
+  await db.update(crmSequenceStepRuns).set({ dueAt: new Date() }).where(and(eq(crmSequenceStepRuns.sequenceRunId, started!.run.id), eq(crmSequenceStepRuns.status, "scheduled")));
+  assert.equal((await ask(ref)).status, "waiting", "a step due now is not doubled");
+  await db.update(crmSequenceStepRuns).set({ dueAt: new Date(waiting[1] as number) }).where(and(eq(crmSequenceStepRuns.sequenceRunId, started!.run.id), eq(crmSequenceStepRuns.status, "scheduled")));
+
+  await ask(ref);
+  await send((await draftsOf(record.id))[0]!);
+  const third = (await steps()).find((item) => item.status === "scheduled")!;
+  assert.deepEqual(await state(), ["waiting", third.dueAt.getTime()], "sent: the third step is next");
+
+  await ask(ref);
+  await send((await draftsOf(record.id))[0]!);
+  const [run] = await db.select().from(crmSequenceRuns).where(eq(crmSequenceRuns.id, started!.run.id));
+  assert.equal(run!.status, "completed");
+  assert.deepEqual(await state(), ["idle", null], "the last step is done: nothing is left to come back for");
 }));
 
 await check("an unsubscribed or Do Not Contact person is refused, before writing and before sending", () => scoped(async () => {

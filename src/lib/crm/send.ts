@@ -677,7 +677,8 @@ async function finishSuccessfulSend(
       ));
     }
     // The lead was waiting for a day when its meeting's email was asked for.
-    if (workflowState === "idle" && !nextActionAt && record.contextVersion === draft.expectedContextVersion) {
+    // Not when the email counted as a sequence step: then that day was the step's own.
+    if (!draft.sequenceStepRunId && workflowState === "idle" && !nextActionAt && record.contextVersion === draft.expectedContextVersion) {
       const resumeAt = resumeAfterMeetingFollowUp(draft, now);
       if (resumeAt) {
         nextActionAt = resumeAt;
