@@ -12,7 +12,7 @@ export type BriefFacts = {
   stage: string | null;
   owner: string | null;
   score: { tier: string; score: number; why: string[] } | null;
-  conversation: { summary: string; openPoints: string[]; at: Date } | null;
+  conversation: { summary: string; openPoints: string[]; /** Open ones, with the date only when one was named. */ promises?: { who: "us" | "them"; what: string; due: string | null }[]; at: Date } | null;
   /** Newest first. */
   messages: { inbound: boolean; channel: string; subject: string | null; text: string; at: Date }[];
   lastMeeting: { recordingId: string; at: Date; summary: string; needs: string[]; objections: string[]; promises: string[]; pricing: string | null } | null;
@@ -32,12 +32,16 @@ const unique = (lines: readonly string[]) => {
   return lines.filter((line) => { const key = line.toLowerCase(); return !seen.has(key) && Boolean(seen.add(key)); });
 };
 
+const withDate = (promise: { what: string; due: string | null }) => (promise.due ? `${promise.what} (by ${promise.due})` : promise.what);
+
 /** What we owe them first, then what they asked, then what held them back. */
 function agendaOf(facts: BriefFacts): string[] {
   const { conversation, lastMeeting } = facts;
   const lines = unique([
     ...(lastMeeting?.promises ?? []).map((line) => `Say where this stands: ${line}`),
+    ...(conversation?.promises ?? []).filter((promise) => promise.who === "us").map((promise) => `Say where this stands: ${withDate(promise)}`),
     ...(conversation?.openPoints ?? []).map((line) => `Settle: ${line}`),
+    ...(conversation?.promises ?? []).filter((promise) => promise.who === "them").map((promise) => `Ask about what they promised: ${withDate(promise)}`),
     ...(lastMeeting?.objections ?? []).map((line) => `Come back to: ${line}`),
     ...(lastMeeting?.needs ?? []).map((line) => `Check this is still what they need: ${line}`),
   ]).slice(0, AGENDA_MAX);
@@ -60,7 +64,14 @@ export function buildBrief(facts: BriefFacts, recordId: string): MeetingBrief {
     source: record("Lead"),
   }];
   if (conversation) {
-    sections.push({ title: "The conversation so far", lines: [conversation.summary, ...conversation.openPoints.map((point) => `Open: ${point}`)], source: { ...record("AI summary of the emails", conversation.at) } });
+    sections.push({
+      title: "The conversation so far",
+      lines: [
+        conversation.summary, ...conversation.openPoints.map((point) => `Open: ${point}`),
+        ...(conversation.promises ?? []).map((promise) => `${promise.who === "us" ? "We promised" : "They promised"}: ${withDate(promise)}`),
+      ],
+      source: record("AI summary of the emails", conversation.at),
+    });
   }
   if (messages.length) {
     sections.push({

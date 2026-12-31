@@ -8,6 +8,7 @@ import type { ThreadAttention } from "@/lib/inbox/attention.server";
 import { worthSummarizing, type ThreadSummary } from "@/lib/inbox/threadSummary";
 import { AttentionBadges } from "./AttentionBadges";
 import type { ThreadMessage } from "./EmailThread";
+import PromiseList from "./PromiseList";
 
 type SummaryState = "idle" | "working" | "failed" | "not_connected";
 
@@ -141,6 +142,9 @@ export default function ConversationInsight({
                   </ul>
                 </div>
               )}
+              {summary.promises
+                ? <PromiseList contactId={contactId} promises={summary.promises} onChange={(promises) => setSummary((current) => current && { ...current, promises })} />
+                : !working && <p className="text-paragraph-xs text-text-sub-600">Promises were not looked for yet. Refresh to find them.</p>}
             </div>
           )}
           {working && <p className="mt-2 text-paragraph-xs text-text-sub-600">{summary ? "Updating the summary…" : "Reading the conversation…"}</p>}

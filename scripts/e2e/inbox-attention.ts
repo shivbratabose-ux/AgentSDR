@@ -37,6 +37,10 @@ const { inboxContacts, inboxMessages, inboxThreadInsights } = await import("@/li
 const { getInboxSidebarCounts, getMailsBySection, getThreadForLead } = await import("@/lib/inbox/queries");
 const { attentionForContact, setNoReplyNeeded } = await import("@/lib/inbox/attention.server");
 const { summarizeThread } = await import("@/lib/inbox/threadSummary.server");
+const { addPromiseTask, promisesOfContact, removePromise } = await import("@/lib/inbox/promises.server");
+const { correctMemory, forgetMemory, listMemory } = await import("@/lib/memory/memory.server");
+const { localDay, dayLabel } = await import("@/lib/inbox/promises");
+const { listTasksForRecord } = await import("@/lib/crm/tasks");
 type StructuredCompletionInput = import("@/lib/ai/server/structuredCompletion").StructuredCompletionInput;
 
 const token = crypto.randomUUID().slice(0, 8);
@@ -90,7 +94,7 @@ const answering = (over: Record<string, unknown> = {}, during?: () => Promise<un
   told = input;
   calls += 1;
   await during?.();
-  const text = JSON.stringify({ summary: `Summary ${calls}`, openPoints: ["Send prices"], urgency: "normal", urgencyReason: "Nothing pressing", ...over });
+  const text = JSON.stringify({ summary: `Summary ${calls}`, openPoints: ["Send prices"], urgency: "normal", urgencyReason: "Nothing pressing", promises: [], ...over });
   input.accept?.(text);
   return { text, model: "fake/summarizer" };
 };
@@ -290,6 +294,77 @@ await runInOrganization(org!.id, async () => {
   });
 });
 
+let promised: Lead;
+await runInOrganization(org!.id, async () => {
+  const day = (days: number) => localDay("UTC", new Date(Date.now() + days * 24 * HOUR));
+  const volumes = { message: "m1", quote: "We will send our volumes", what: "send their volumes", due: null, dueWords: null };
+  const prices = (over: Record<string, unknown> = {}) => ({ message: "m2", quote: "I will send the price list tomorrow", what: "send the price list", due: day(1), dueWords: "tomorrow", ...over });
+  const invented = { message: "m1", quote: "We accept your offer", what: "sign", due: null, dueWords: null };
+  const again = (promises: unknown[]) => summarizeThread(promised.contactId, { again: true, complete: answering({ promises }) });
+  const find = (list: { what: string; id: string }[] | null, what: string) => list!.find((promise) => promise.what === what)!;
+
+  await check("promises are found in the summary's own call, checked against the emails, and stored", async () => {
+    promised = await arrives("lata", { hours: 5, text: "We will send our volumes. Can you share prices?" });
+    await weSend(promised, "Thanks! I will send the price list tomorrow.");
+    const before = calls;
+    const summary = await again([volumes, prices(), invented]);
+    assert.equal(calls, before + 1);
+    assert.deepEqual(summary.promises!.map(({ who, what, dateSaid, date }) => ({ who, what, dateSaid, date: dateSaid ? date : "suggested" })), [
+      { who: "us", what: "send the price list", dateSaid: true, date: day(1) }, { who: "them", what: "send their volumes", dateSaid: false, date: "suggested" },
+    ]);
+    assert.deepEqual((await getThreadForLead(promised.contactId))?.summary?.promises, summary.promises);
+  });
+
+  await check("two clicks make one task, on the lead, with the words it came from; it survives the next reading", async () => {
+    const { id } = find(await promisesOfContact(promised.contactId), "send the price list");
+    await assert.rejects(addPromiseTask(promised.contactId, id, day(-3)), /today or a later date/);
+    await Promise.all([1, 2].map(() => addPromiseTask(promised.contactId, id, day(1))));
+    const tasks = (await listTasksForRecord(promised.recordId)).filter((task) => task.title === "Send the price list");
+    assert.equal(tasks.length, 1);
+    assert.match(tasks[0]!.notes ?? "", new RegExp(`We wrote on ${dayLabel(day(0))}: "I will send the price list tomorrow"`));
+    const summary = await again([prices({ what: "email the price list" }), volumes]);
+    assert.deepEqual([find(summary.promises, "email the price list").id, summary.promises![0]!.task], [id, "open"]);
+  });
+
+  await check("a promise removed by a person is not offered again, even if it is removed while the AI reads", async () => {
+    const { id } = find(await promisesOfContact(promised.contactId), "send their volumes");
+    const summary = await summarizeThread(promised.contactId, { again: true, complete: answering({ promises: [volumes, prices()] }, () => removePromise(promised.contactId, id)) });
+    assert.deepEqual(summary.promises!.map((promise) => promise.who), ["us"]);
+    await assert.rejects(removePromise(promised.contactId, id), { status: 404 });
+  });
+
+  await check("Memory shows, corrects and deletes them; a deleted one does not double its task", async () => {
+    const [item] = (await listMemory("conversation", { search: promised.email })).items;
+    assert.deepEqual(item!.lists, { openPoints: ["Send prices"], wePromised: ["send the price list"], theyPromised: [] });
+    await correctMemory("conversation", item!.id, { summary: "Mine", lists: { openPoints: [], wePromised: ["send the 2027 prices"], theyPromised: ["pay by card"] } });
+    const kept = await again([prices()]);
+    assert.deepEqual(kept.promises!.map((promise) => promise.what).sort(), ["pay by card", "send the 2027 prices"]);
+    await forgetMemory("conversation", item!.id);
+    assert.deepEqual(await promisesOfContact(promised.contactId), []);
+    const { id } = find((await again([prices()])).promises, "send the price list");
+    await addPromiseTask(promised.contactId, id, day(1));
+    assert.equal((await listTasksForRecord(promised.recordId)).filter((task) => task.title === "Send the price list").length, 1);
+  });
+
+  await check("a summary from before says promises were not looked for", async () => {
+    const lead = await arrives("earlier", { hours: 5 });
+    await summarizeThread(lead.contactId, { complete: answering() });
+    await db.update(inboxThreadInsights).set({ promises: null }).where(eq(inboxThreadInsights.contactId, lead.contactId));
+    assert.equal((await getThreadForLead(lead.contactId))?.summary?.promises, null);
+  });
+
+  await check("no task for someone outside the CRM or on a closed lead, and the reason is said", async () => {
+    const stranger = await arrives("newcomer", { hours: 2, known: false, text: "We will send our volumes" });
+    const [theirs] = (await summarizeThread(stranger.contactId, { complete: answering({ promises: [volumes] }) })).promises!;
+    await assert.rejects(addPromiseTask(stranger.contactId, theirs!.id, day(2)), /not in the CRM yet/);
+    const closed = await arrives("shut", { hours: 2, text: "We will send our volumes" });
+    const [late] = (await summarizeThread(closed.contactId, { complete: answering({ promises: [volumes] }) })).promises!;
+    await db.update(crmRecords).set({ workflowState: "closed" }).where(eq(crmRecords.id, closed.recordId));
+    await assert.rejects(addPromiseTask(closed.contactId, late!.id, day(2)), /Reopen the lead/);
+    assert.equal((await promisesOfContact(closed.contactId))[0]!.task, null);
+  });
+});
+
 await runInOrganization(other!.id, async () => {
   await ensureCrmDefaults();
   await check("another organization sees, counts, marks and summarizes nothing of it", async () => {
@@ -300,6 +375,8 @@ await runInOrganization(other!.id, async () => {
     assert.equal(await getThreadForLead(foreign.contactId), null);
     assert.equal(await setNoReplyNeeded(foreign.contactId, foreignMessage, true, user!.id), false);
     await assert.rejects(summarizeThread(foreign.contactId, { complete: answering() }), { status: 404 });
+    await assert.rejects(removePromise(promised.contactId, crypto.randomUUID()), { status: 404 });
+    assert.deepEqual(await promisesOfContact(promised.contactId), []);
     assert.equal(calls, before);
     const rows = await db.select().from(inboxThreadInsights).where(eq(inboxThreadInsights.organizationId, other!.id));
     assert.equal(rows.length, 0);

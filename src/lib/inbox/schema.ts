@@ -12,6 +12,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { organizations } from "@/lib/auth/schema";
 import type { Urgency } from "./attention";
+import type { ThreadPromise } from "./promises";
 
 /**
  * Master Inbox storage is intentionally independent from the People CRM.
@@ -144,6 +145,8 @@ export const inboxThreadInsights = pgTable("inbox_thread_insights", {
     .references(() => inboxContacts.id, { onDelete: "cascade" }),
   summary: text("summary"),
   openPoints: jsonb("open_points").$type<string[]>().notNull().default([]),
+  /** What either side promised (./promises.ts). Null: never looked for; empty: none found. scripts/add-inbox-promises.ts */
+  promises: jsonb("promises").$type<ThreadPromise[]>(),
   urgency: text("urgency").$type<Urgency>(),
   urgencyReason: text("urgency_reason"),
   /** The newest message the summary was written from, and when that was. */

@@ -5,6 +5,7 @@ import { orgMemberName } from "@/lib/auth/members";
 import { CrmNotFoundError } from "@/lib/crm/repository";
 import { crmConversationMessages, crmConversations, crmRecords, crmRecordTasks, crmSubcategories } from "@/lib/crm/schema";
 import { db } from "@/lib/db";
+import { openPromises } from "@/lib/inbox/promises";
 import { inboxContacts, inboxThreadInsights } from "@/lib/inbox/schema";
 import { companies, people } from "@/lib/leads/schema";
 import { personName } from "@/lib/notifications/leads.server";
@@ -40,7 +41,7 @@ export async function meetingBrief(recordId: string, before: Date): Promise<Meet
       .innerJoin(crmConversations, eq(crmConversations.id, crmConversationMessages.conversationId))
       .where(and(inOrg(crmConversations), eq(crmConversations.crmRecordId, recordId), isNotNull(crmConversationMessages.sentAt)))
       .orderBy(desc(crmConversationMessages.sentAt)).limit(MESSAGES),
-    lead.email ? db.select({ summary: inboxThreadInsights.summary, openPoints: inboxThreadInsights.openPoints, at: inboxThreadInsights.summarizedAt }).from(inboxThreadInsights)
+    lead.email ? db.select({ summary: inboxThreadInsights.summary, openPoints: inboxThreadInsights.openPoints, promises: inboxThreadInsights.promises, at: inboxThreadInsights.summarizedAt }).from(inboxThreadInsights)
       .innerJoin(inboxContacts, eq(inboxContacts.id, inboxThreadInsights.contactId))
       .where(and(inOrg(inboxThreadInsights), isNotNull(inboxThreadInsights.summary), isNotNull(inboxThreadInsights.summarizedAt), sql`lower(${inboxContacts.email}) = lower(${lead.email})`)).limit(1) : [],
     db.select({ id: callRecordings.id, notes: callRecordings.aiNotes, at: sql<string>`coalesce(${callRecordings.recordingStartAt}, ${callRecordings.scheduledStartAt}, ${callRecordings.createdAt})` }).from(callRecordings)
@@ -61,7 +62,7 @@ export async function meetingBrief(recordId: string, before: Date): Promise<Meet
     company: lead.company || lead.domain ? { name: lead.company, domain: lead.domain } : null,
     stage: lead.stage, owner,
     score: lead.tier && lead.score !== null ? { tier: lead.tier, score: lead.score, why: whyContact(lead.reasons ?? []) } : null,
-    conversation: known?.summary && known.at ? { summary: known.summary, openPoints: known.openPoints, at: known.at } : null,
+    conversation: known?.summary && known.at ? { summary: known.summary, openPoints: known.openPoints, promises: openPromises(known.promises), at: known.at } : null,
     messages: messages.flatMap((message) => (message.at ? [{ inbound: message.direction === "inbound", channel: message.channel, subject: message.subject, text: message.text ?? "", at: message.at }] : [])),
     lastMeeting: notes && recordings[0] ? {
       recordingId: recordings[0].id, at: new Date(recordings[0].at), summary: notes.summary, needs: notes.needs, objections: notes.objections, promises: notes.promises, pricing: notes.pricing,

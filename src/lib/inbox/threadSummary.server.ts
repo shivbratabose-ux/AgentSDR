@@ -11,8 +11,10 @@ import { resolveTemplates } from "@/lib/prompts/templates.server";
 import { correctedModel, wasCorrected } from "@/lib/memory/rules";
 import { currentOrganizationId, inOrg } from "@/lib/tenancy/scope";
 import { findCrmConversationForInboxContact } from "./crmContext.server";
+import { mergePromises } from "./promises";
+import { organizationTimeZone, promiseViews } from "./promises.server";
 import { inboxContacts, inboxMessages, inboxThreadInsights } from "./schema";
-import { readThreadSummary, summaryContext, summaryJsonSchema, type SummaryMessage, type ThreadSummary } from "./threadSummary";
+import { readableMessages, readThreadSummary, summaryContext, summaryJsonSchema, type SummaryMessage, type ThreadSummary } from "./threadSummary";
 
 const TIMEOUT_MS = 45_000;
 const MAX_OUTPUT_TOKENS = 4_000;
@@ -74,6 +76,7 @@ export async function loadThreadSummary(contactId: string, newestMessageId: stri
     coveredMessageId: row.coveredMessageId,
     stale: row.coveredMessageId !== newestMessageId,
     createdAt: row.summarizedAt.toISOString(),
+    promises: row.promises && await promiseViews(row.promises),
   };
 }
 
@@ -115,34 +118,41 @@ async function writeSummary(contactId: string, thread: ThreadMessages, complete:
   const [kept] = await db.select({ summary: inboxThreadInsights.summary, openPoints: inboxThreadInsights.openPoints, model: inboxThreadInsights.model })
     .from(inboxThreadInsights).where(and(inOrg(inboxThreadInsights), eq(inboxThreadInsights.contactId, contactId))).limit(1);
   const corrected = kept?.summary && wasCorrected(kept.model) ? { summary: kept.summary, openPoints: kept.openPoints } : null;
+  const timeZone = await organizationTimeZone();
+  const sources = readableMessages(thread.messages, timeZone);
   let content: ReturnType<typeof readThreadSummary>;
   let model: string | null = null;
   try {
     const answer = await complete({
       systemPrompt: fillPrompt(templates["inbox/thread-summary-system"], {}),
-      userPrompt: fillPrompt(templates["inbox/thread-summary-user"], { context_json: summaryContext(thread.messages, new Date(), corrected) }),
+      userPrompt: fillPrompt(templates["inbox/thread-summary-user"], { context_json: summaryContext(thread.messages, new Date(), corrected, timeZone) }),
       jsonSchema: summaryJsonSchema(),
       schemaName: "thread_summary",
       schemaDescription: tool.text,
       timeoutMs: TIMEOUT_MS,
       maxOutputTokens: MAX_OUTPUT_TOKENS,
-      accept: (text) => { readThreadSummary(text); },
+      accept: (text) => { readThreadSummary(text, sources); },
       trace: { name: "inbox-thread-summary", prompts: [...prompts, tool], metadata: { inboxContactId: contactId, messages: thread.messages.length } },
     });
-    content = readThreadSummary(answer.text);
+    content = readThreadSummary(answer.text, sources);
     model = corrected ? correctedModel(answer.model) : answer.model ?? null;
   } catch (error) {
     throw summaryFailure(error);
   }
 
   const now = new Date();
-  const values = { ...content, coveredMessageId: thread.newest.id, coveredMessageAt: thread.newest.at, model, summarizedAt: now, updatedAt: now };
-  await db.insert(inboxThreadInsights).values({ organizationId: currentOrganizationId(), contactId, ...values })
-    .onConflictDoUpdate({
-      target: inboxThreadInsights.contactId,
-      set: values,
-      setWhere: sql`${inboxThreadInsights.coveredMessageAt} IS NULL OR ${inboxThreadInsights.coveredMessageAt} <= excluded.covered_message_at`,
-    });
+  const { promises: found, ...text } = content;
+  const own = and(inOrg(inboxThreadInsights), eq(inboxThreadInsights.contactId, contactId));
+  await db.transaction(async (tx) => {
+    await tx.insert(inboxThreadInsights).values({ organizationId: currentOrganizationId(), contactId }).onConflictDoNothing();
+    // Locked: a promise someone just made a task from, or removed, must not be put back.
+    const [row] = await tx.select({ coveredMessageAt: inboxThreadInsights.coveredMessageAt, promises: inboxThreadInsights.promises })
+      .from(inboxThreadInsights).where(own).limit(1).for("update");
+    if (!row || (row.coveredMessageAt && row.coveredMessageAt > thread.newest.at)) return;
+    const promises = mergePromises(row.promises, found, new Set(sources.map((source) => source.id)), () => crypto.randomUUID());
+    await tx.update(inboxThreadInsights)
+      .set({ ...text, promises, coveredMessageId: thread.newest.id, coveredMessageAt: thread.newest.at, model, summarizedAt: now, updatedAt: now }).where(own);
+  });
 }
 
 /** The runtime's setup messages all name AI Settings (src/lib/ai/server/runtime.ts). */

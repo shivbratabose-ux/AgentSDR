@@ -4,6 +4,8 @@ import { and, desc, eq, ilike, isNotNull, or, sql, type SQL } from "drizzle-orm"
 import { CrmNotFoundError } from "@/lib/crm/repository";
 import { db } from "@/lib/db";
 import { inboxContacts, inboxThreadInsights } from "@/lib/inbox/schema";
+import { correctPromises, localDay, openPromises } from "@/lib/inbox/promises";
+import { organizationTimeZone } from "@/lib/inbox/promises.server";
 import { personCrmRecordIdSql } from "@/lib/crm/records";
 import { people } from "@/lib/leads/schema";
 import { readStoredNotes } from "@/lib/meetings/notesRules";
@@ -23,7 +25,7 @@ const summarized = and(isNotNull(inboxThreadInsights.summary), isNotNull(inboxTh
 async function conversations(where: SQL | undefined, limit: number, offset: number): Promise<MemoryItem[]> {
   const rows = await db.select({
     id: inboxThreadInsights.id, summary: inboxThreadInsights.summary,
-    openPoints: inboxThreadInsights.openPoints, model: inboxThreadInsights.model, at: inboxThreadInsights.summarizedAt,
+    openPoints: inboxThreadInsights.openPoints, promises: inboxThreadInsights.promises, model: inboxThreadInsights.model, at: inboxThreadInsights.summarizedAt,
     firstName: inboxContacts.firstName, lastName: inboxContacts.lastName, email: inboxContacts.email,
     recordId: sql<string | null>`${personCrmRecordIdSql(people.id)}`,
   }).from(inboxThreadInsights)
@@ -34,7 +36,10 @@ async function conversations(where: SQL | undefined, limit: number, offset: numb
   return rows.map((row) => ({
     id: row.id, kind: "conversation", href: row.recordId ? `/crm/records/${row.recordId}` : "/outreach/inbox",
     title: [row.firstName, row.lastName].filter(Boolean).join(" ").trim() || row.email || "Unknown sender",
-    summary: row.summary!, lists: { openPoints: row.openPoints }, corrected: wasCorrected(row.model), at: row.at!.toISOString(),
+    summary: row.summary!, lists: {
+      openPoints: row.openPoints,
+      wePromised: openPromises(row.promises, "us").map((promise) => promise.what), theyPromised: openPromises(row.promises, "them").map((promise) => promise.what),
+    }, corrected: wasCorrected(row.model), at: row.at!.toISOString(),
   }));
 }
 
@@ -80,9 +85,19 @@ async function one(kind: MemoryKind, id: string): Promise<MemoryItem> {
 export async function correctMemory(kind: MemoryKind, id: string, correction: MemoryCorrection): Promise<MemoryItem> {
   const now = new Date();
   if (kind === "conversation") {
-    await db.update(inboxThreadInsights)
-      .set({ summary: correction.summary, openPoints: correction.lists.openPoints ?? [], model: correctedModel(), updatedAt: now })
-      .where(and(inOrg(inboxThreadInsights), eq(inboxThreadInsights.id, id), summarized));
+    const { openPoints = [], wePromised = [], theyPromised = [] } = correction.lists;
+    const today = localDay(await organizationTimeZone(), now);
+    const newId = () => crypto.randomUUID();
+    await db.transaction(async (tx) => {
+      const own = and(inOrg(inboxThreadInsights), eq(inboxThreadInsights.id, id), summarized);
+      const [row] = await tx.select({ promises: inboxThreadInsights.promises }).from(inboxThreadInsights).where(own).limit(1).for("update");
+      if (!row) return;
+      const corrected = correctPromises(correctPromises(row.promises, "us", wePromised, today, newId), "them", theyPromised, today, newId);
+      await tx.update(inboxThreadInsights)
+        // Still null when nobody looked for promises and none was written here.
+        .set({ summary: correction.summary, openPoints, promises: row.promises || corrected.length ? corrected : null, model: correctedModel(), updatedAt: now })
+        .where(own);
+    });
   } else {
     await db.transaction(async (tx) => {
       const own = and(inOrg(callRecordings), eq(callRecordings.id, id), eq(callRecordings.aiNotesStatus, "ready"));
@@ -103,7 +118,7 @@ export async function forgetMemory(kind: MemoryKind, id: string): Promise<void> 
   const now = new Date();
   const gone = kind === "conversation"
     ? await db.update(inboxThreadInsights)
-      .set({ summary: null, openPoints: [], urgency: null, urgencyReason: null, coveredMessageId: null, coveredMessageAt: null, model: null, summarizedAt: null, updatedAt: now })
+      .set({ summary: null, openPoints: [], promises: null, urgency: null, urgencyReason: null, coveredMessageId: null, coveredMessageAt: null, model: null, summarizedAt: null, updatedAt: now })
       .where(and(inOrg(inboxThreadInsights), eq(inboxThreadInsights.id, id), summarized)).returning({ id: inboxThreadInsights.id })
     // "skipped", not empty: empty notes are written again by themselves.
     : await db.update(callRecordings)

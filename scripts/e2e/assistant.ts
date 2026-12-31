@@ -125,7 +125,7 @@ const summaries = itemsOf(await list(rep, "conversation"));
 check("a member sees the summaries, with where they came from", summaries.length === 1 && summaries[0].title === "Asha Menon" && summaries[0].href === `/crm/records/${asha.record}`, summaries);
 check("search finds by name and by words, and nothing else", itemsOf(await list(rep, "conversation", "menon")).length === 1 && itemsOf(await list(rep, "conversation", "fcl")).length === 1 && itemsOf(await list(rep, "conversation", "100%25")).length === 0);
 check("another organization sees none of it", itemsOf(await list(outsider, "conversation")).length === 0 && itemsOf(await list(outsider, "meeting")).length === 0);
-const fix = { summary: "Wants LCL rates, not FCL", lists: { openPoints: ["Send LCL rates"] } };
+const fix = { summary: "Wants LCL rates, not FCL", lists: { openPoints: ["Send LCL rates"], wePromised: [], theyPromised: [] } };
 const at = (kind: string, id: string) => [`/api/settings/memory/${kind}/${id}`, { kind, id }] as const;
 const change = (who: { cookie: string }, method: "PUT" | "DELETE", kind: string, id: string, body?: unknown) => {
   const [path, params] = at(kind, id);
@@ -136,7 +136,7 @@ const corrected = await change(rep, "PUT", "conversation", insight, fix);
 check("a correction is kept and marked", corrected.status === 200 && (corrected.body.item as Item).corrected && (corrected.body.item as Item).summary === fix.summary, corrected);
 await mail(minutes(-5));
 let asked = "";
-const complete = async (input: { userPrompt: string }) => { asked = input.userPrompt; return { text: JSON.stringify({ summary: "Still wants LCL", openPoints: [], urgency: "normal", urgencyReason: "x" }), model: "ai/model" }; };
+const complete = async (input: { userPrompt: string }) => { asked = input.userPrompt; return { text: JSON.stringify({ summary: "Still wants LCL", openPoints: [], urgency: "normal", urgencyReason: "x", promises: [] }), model: "ai/model" }; };
 await runInOrganization(orgA, () => summarizeThread(contact, { complete: complete as never }));
 check("the next summary is given the correction", asked.includes("Wants LCL rates, not FCL") && asked.includes("lastSummaryCorrectedByAPerson"));
 await runInOrganization(orgA, () => summarizeThread(contact, { again: true, complete: complete as never }));

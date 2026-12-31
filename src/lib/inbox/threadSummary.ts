@@ -5,6 +5,7 @@
  */
 import { splitQuoted } from "@/lib/email/quoted";
 import { URGENCIES, type Urgency } from "./attention";
+import { localDay, promisesJsonSchema, readPromises, type FoundPromise, type PromiseSource, type PromiseView } from "./promises";
 
 export const SUMMARY_MAX = 700;
 export const OPEN_POINTS_MAX = 5;
@@ -18,7 +19,7 @@ export const SUMMARY_MIN_CHARS = 600;
 
 export type ThreadSummaryContent = {
   summary: string;
-  /** What is still unanswered or promised, each one line. */
+  /** What is still unanswered or unsettled, each one line. Promises have their own list. */
   openPoints: string[];
   urgency: Urgency;
   urgencyReason: string;
@@ -30,6 +31,8 @@ export type ThreadSummary = ThreadSummaryContent & {
   /** A message arrived or was sent since. */
   stale: boolean;
   createdAt: string;
+  /** Open promises of both sides; null when the summary was written before promises were looked for. */
+  promises: PromiseView[] | null;
 };
 
 export type SummaryMessage = { id: string; from: "them" | "us"; sender: string | null; at: Date; subject: string | null; text: string };
@@ -41,24 +44,36 @@ export function worthSummarizing(messages: readonly { bodyText: string | null }[
   return messages.length > 1 || splitQuoted(messages[0]?.bodyText ?? "").main.length >= SUMMARY_MIN_CHARS;
 }
 
-/** The conversation as the model reads it, oldest first, without quoted history. */
+/** The messages the model reads: the newest ones, oldest first, without quoted history. */
+export function readableMessages(messages: readonly SummaryMessage[], timeZone: string): (PromiseSource & { message: SummaryMessage })[] {
+  return [...messages].sort((a, b) => a.at.getTime() - b.at.getTime()).slice(-SUMMARY_MESSAGES_MAX).map((message, index) => ({
+    ref: `m${index + 1}`, id: message.id, from: message.from, saidOn: localDay(timeZone, message.at),
+    text: cut(splitQuoted(message.text).main, SUMMARY_MESSAGE_CHARS), message,
+  }));
+}
+
+/** The conversation as the model reads it. Times carry the weekday, so "by Friday" counts from the day it was written. */
 export function summaryContext(
   messages: readonly SummaryMessage[],
   now: Date,
   /** The kept summary, when a person corrected it: what they know must survive the next one. */
   corrected: Pick<ThreadSummaryContent, "summary" | "openPoints"> | null = null,
+  timeZone = "UTC",
 ): string {
-  const kept = [...messages].sort((a, b) => a.at.getTime() - b.at.getTime()).slice(-SUMMARY_MESSAGES_MAX);
+  const day = new Intl.DateTimeFormat("en-GB", { timeZone, weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  const time = new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hour12: false });
+  const kept = readableMessages(messages, timeZone);
   return JSON.stringify({
-    today: now.toISOString().slice(0, 10),
+    today: day.format(now),
     earlierMessagesLeftOut: messages.length - kept.length,
     ...(corrected ? { lastSummaryCorrectedByAPerson: corrected } : {}),
-    messages: kept.map((message) => ({
+    messages: kept.map(({ ref, text, message }) => ({
+      id: ref,
       from: message.from,
       sender: message.sender,
-      sentAt: message.at.toISOString(),
+      sentAt: `${day.format(message.at)}, ${time.format(message.at)}`,
       subject: message.subject,
-      text: cut(splitQuoted(message.text).main, SUMMARY_MESSAGE_CHARS),
+      text,
     })),
   }, null, 2);
 }
@@ -67,18 +82,19 @@ export function summaryJsonSchema(): Record<string, unknown> {
   return {
     type: "object",
     additionalProperties: false,
-    required: ["summary", "openPoints", "urgency", "urgencyReason"],
+    required: ["summary", "openPoints", "urgency", "urgencyReason", "promises"],
     properties: {
       summary: { type: "string", minLength: 1, maxLength: SUMMARY_MAX },
       openPoints: { type: "array", maxItems: OPEN_POINTS_MAX, items: { type: "string", minLength: 1, maxLength: OPEN_POINT_MAX } },
       urgency: { type: "string", enum: [...URGENCIES] },
       urgencyReason: { type: "string", minLength: 1, maxLength: URGENCY_REASON_MAX },
+      promises: promisesJsonSchema(),
     },
   };
 }
 
 /** The model's answer, cleaned; throws when it is unusable, and the attempt is retried. */
-export function readThreadSummary(answer: string): ThreadSummaryContent {
+export function readThreadSummary(answer: string, sources: readonly PromiseSource[] = []): ThreadSummaryContent & { promises: FoundPromise[] } {
   const raw = JSON.parse(answer) as Record<string, unknown> | null;
   const line = (value: unknown, max: number) => (typeof value === "string" ? cut(value.replace(/\s+/g, " ").trim(), max) : "");
   const summary = line(raw?.summary, SUMMARY_MAX);
@@ -91,5 +107,6 @@ export function readThreadSummary(answer: string): ThreadSummaryContent {
     openPoints: raw.openPoints.map((item) => line(item, OPEN_POINT_MAX)).filter(Boolean).slice(0, OPEN_POINTS_MAX),
     urgency,
     urgencyReason: line(raw?.urgencyReason, URGENCY_REASON_MAX),
+    promises: readPromises(raw.promises, sources),
   };
 }

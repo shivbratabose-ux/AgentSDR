@@ -5,6 +5,7 @@
  * src/lib/writing/learning.ts. Pure and client-safe.
  */
 import { OPEN_POINT_MAX, OPEN_POINTS_MAX, SUMMARY_MAX } from "@/lib/inbox/threadSummary";
+import { PROMISE_WHAT_MAX } from "@/lib/inbox/promises";
 import { NOTES_ITEM_MAX, NOTES_LIST_MAX, NOTES_SUMMARY_MAX } from "@/lib/meetings/notesRules";
 
 export const MEMORY_KINDS = ["conversation", "meeting"] as const;
@@ -13,7 +14,7 @@ export const isMemoryKind = (value: unknown): value is MemoryKind => (MEMORY_KIN
 
 /** The lists a person can correct, one line per point. */
 export const MEMORY_LISTS = {
-  conversation: { openPoints: "Still open" },
+  conversation: { openPoints: "Still open", wePromised: "What we promised", theyPromised: "What they promised" },
   meeting: { needs: "What they need", objections: "Objections", promises: "What we promised" },
 } as const satisfies Record<MemoryKind, Record<string, string>>;
 
@@ -22,6 +23,8 @@ const LIMITS = {
   meeting: { summary: NOTES_SUMMARY_MAX, items: NOTES_LIST_MAX, item: NOTES_ITEM_MAX },
 } as const;
 export const memoryLimits = (kind: MemoryKind) => LIMITS[kind];
+/** Promises add up over a long conversation, so their lists may be longer than the open points. */
+const listLimits = (kind: MemoryKind, key: string) => (kind === "conversation" && key !== "openPoints" ? { items: 30, item: PROMISE_WHAT_MAX } : LIMITS[kind]);
 
 export type MemoryItem = {
   id: string;
@@ -57,8 +60,9 @@ export function parseCorrection(kind: MemoryKind, value: unknown): MemoryCorrect
     const items = (lists as Record<string, unknown>)[key];
     if (!Array.isArray(items) || !items.every((item): item is string => typeof item === "string")) return { error: "Each list must be lines of text" };
     const lines = items.map((item) => item.replace(/\s+/g, " ").trim()).filter(Boolean);
-    if (lines.length > limits.items) return { error: `At most ${limits.items} lines in each list` };
-    if (lines.some((line) => line.length > limits.item)) return { error: `Each line can be at most ${limits.item} characters` };
+    const most = listLimits(kind, key);
+    if (lines.length > most.items) return { error: `At most ${most.items} lines in each list` };
+    if (lines.some((line) => line.length > most.item)) return { error: `Each line can be at most ${most.item} characters` };
     out[key] = lines;
   }
   return { summary: text, lists: out };

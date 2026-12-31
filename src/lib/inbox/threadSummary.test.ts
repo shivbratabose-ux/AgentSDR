@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { OPEN_POINTS_MAX, readThreadSummary, SUMMARY_MAX, summaryContext, SUMMARY_MESSAGES_MAX, worthSummarizing } from "./threadSummary";
 
-const answer = (over: Record<string, unknown> = {}) => JSON.stringify({ summary: "They want prices.", openPoints: ["Send prices"], urgency: "high", urgencyReason: "Deadline Friday", ...over });
+const answer = (over: Record<string, unknown> = {}) => JSON.stringify({ summary: "They want prices.", openPoints: ["Send prices"], urgency: "high", urgencyReason: "Deadline Friday", promises: [], ...over });
 
 describe("conversation summary", () => {
   test("a usable answer is cleaned and capped", () => {
@@ -12,7 +12,7 @@ describe("conversation summary", () => {
   });
 
   test("an unusable answer is refused, so it is asked again", () => {
-    for (const over of [{ summary: " " }, { urgency: "critical" }, { openPoints: "none" }]) expect(() => readThreadSummary(answer(over))).toThrow();
+    for (const over of [{ summary: " " }, { urgency: "critical" }, { openPoints: "none" }, { promises: undefined }]) expect(() => readThreadSummary(answer(over))).toThrow();
     expect(() => readThreadSummary("null")).toThrow();
   });
 

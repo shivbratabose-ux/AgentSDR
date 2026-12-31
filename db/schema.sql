@@ -2818,6 +2818,7 @@ CREATE TABLE public.inbox_thread_insights (
     handled_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    promises jsonb,
     CONSTRAINT inbox_thread_insights_urgency_chk CHECK ((urgency = ANY (ARRAY['high'::text, 'normal'::text, 'low'::text])))
 );
 

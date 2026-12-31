@@ -58,7 +58,7 @@ export function openTasksDueBy(until: Date) {
     ));
 }
 
-type TaskActor = { actorRef?: string | null; actorType?: CrmEventActor };
+export type TaskActor = { actorRef?: string | null; actorType?: CrmEventActor };
 
 // --- stage entry, close, Do Not Contact --------------------------------------------
 
@@ -204,28 +204,30 @@ async function appendTaskEvent(
 }
 
 /** A task added by hand ("next step"); assigned to the record's owner unless `assigneeUserId` says otherwise. */
-export async function createRecordTask(recordId: string, input: CreateTaskInput, actor: TaskActor = {}): Promise<CrmRecordTask> {
-  return withCrmTransaction(async (tx) => {
-    const record = await lockCrmRecord(tx, recordId);
-    if (record.workflowState === "closed") throw new CrmConflictError("Reopen the lead before adding a task");
-    const assigneeUserId = input.assigneeUserId === undefined ? record.ownerUserId : input.assigneeUserId;
-    await assertAssignable(tx, assigneeUserId);
-    const [task] = await tx.insert(crmRecordTasks).values({
-      organizationId: currentOrganizationId(),
-      crmRecordId: record.id,
-      stageTaskId: null,
-      automationId: input.automationId ?? null,
-      subcategoryId: record.subcategoryId,
-      title: input.title,
-      notes: input.notes,
-      assigneeUserId,
-      dueAt: input.dueAt,
-      status: "open",
-    }).returning();
-    if (!task) throw new Error("CRM task insert did not return a row");
-    await appendTaskEvent(tx, record, TASK_EVENTS.created, actor, { to: taskEventData(task) });
-    return recordTaskJson(task);
-  });
+export function createRecordTask(recordId: string, input: CreateTaskInput, actor: TaskActor = {}): Promise<CrmRecordTask> {
+  return withCrmTransaction((tx) => createRecordTaskInTransaction(tx, recordId, input, actor));
+}
+
+export async function createRecordTaskInTransaction(tx: CrmTransaction, recordId: string, input: CreateTaskInput, actor: TaskActor = {}): Promise<CrmRecordTask> {
+  const record = await lockCrmRecord(tx, recordId);
+  if (record.workflowState === "closed") throw new CrmConflictError("Reopen the lead before adding a task");
+  const assigneeUserId = input.assigneeUserId === undefined ? record.ownerUserId : input.assigneeUserId;
+  await assertAssignable(tx, assigneeUserId);
+  const [task] = await tx.insert(crmRecordTasks).values({
+    organizationId: currentOrganizationId(),
+    crmRecordId: record.id,
+    stageTaskId: null,
+    automationId: input.automationId ?? null,
+    subcategoryId: record.subcategoryId,
+    title: input.title,
+    notes: input.notes,
+    assigneeUserId,
+    dueAt: input.dueAt,
+    status: "open",
+  }).returning();
+  if (!task) throw new Error("CRM task insert did not return a row");
+  await appendTaskEvent(tx, record, TASK_EVENTS.created, actor, { to: taskEventData(task) });
+  return recordTaskJson(task);
 }
 
 async function lockTask(tx: CrmTransaction, taskId: string) {
