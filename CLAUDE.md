@@ -673,6 +673,27 @@ calls the AI. A row names the newest message it covers, so a new message makes
 it stale and a slow answer cannot replace a newer one. Exercise with
 `scripts/e2e/inbox-attention.ts`.
 
+The same call returns the conversation's promises (`promises.ts` rules,
+`promises.server.ts`; `inbox_thread_insights.promises`, null = never looked
+for). A promise is kept only with a quote that is in the named message; who
+promised comes from that message's writer, and `due` counts as said only if its
+words are in the email (otherwise `suggestedDate`). `mergePromises` keeps what a
+person corrected or removed. "Add task" is once per promise, under the row lock.
+
+## Follow-up email after a meeting
+
+`POST /api/meetings/log/:id/follow-up-email` → `draftMeetingFollowUp`
+(`src/lib/crm/meetingFollowUp.server.ts`) → `writeMeetingFollowUpDraft`
+(`drafts.ts`): a step-less draft with `crm_drafts.meeting_follow_up` (which
+meeting, the recap the AI reads, `resumeAt`). Pure rules:
+`src/lib/meetings/followUpEmail.ts`. Regenerate reads the stored recap, never
+"the latest meeting". The recap leaves out objections, sentiment, decision
+makers and suggested stages. `prepareSend` checks suppression and address DNC
+for these drafts as it does for a step that switched to email. `resumeAt` puts
+back what the lead was waiting for after a send or discard; a failure leaves the
+record alone. With a sequence running, sending adopts its current step like any
+hand-written draft. Exercise with `scripts/e2e/meeting-follow-up.ts`.
+
 ## Approvals: nothing reaches a lead that a reviewer did not read
 
 The general Sending rule `approvalRequired` (off by default) puts a member's
