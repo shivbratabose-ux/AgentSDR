@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { messageParticipants } from "./participants";
 import { PERSON_RECIPIENTS, resolveDraftRecipients, type DraftRecipients } from "./draftRecipients";
 import { draftBody } from "./draftEnvelope";
@@ -13,6 +13,7 @@ import { cancelOpenApprovalsInTransaction } from "./approvals.server";
 import { appendCrmEvent } from "./events";
 import { FOLLOW_UP_EVENT, followUpFromEventData } from "./followUpNote";
 import { retrieveKnowledge } from "./knowledge";
+import { resumeAfterMeetingFollowUp } from "./meetingFollowUpRules";
 import { isPersonDoNotContact } from "./policies";
 import {
   CrmConflictError,
@@ -45,8 +46,10 @@ import {
   crmSequenceStepRuns,
   crmSequenceSteps,
   crmSubcategories,
+  type CrmDraftMeetingFollowUp,
 } from "./schema";
 import { assertCurrentCrmContext } from "./stateMachine";
+import { MEETING_FOLLOW_UP_INSTRUCTIONS } from "@/lib/meetings/followUpEmail";
 import { inOrg } from "@/lib/tenancy/scope";
 import { loadDraftCalendar, resolveMeetingOutput, type DraftCalendarContext } from "./calendar.server";
 import { loadPipelineSettingsInTransaction } from "./pipelineSettings";
@@ -580,8 +583,11 @@ async function failDraftGeneration(draftId: string, error: unknown): Promise<voi
       await tx.update(crmSequenceStepRuns).set({ status: "failed", lastError: message, updatedAt: now })
         .where(eq(crmSequenceStepRuns.id, draft.sequenceStepRunId));
     }
-    await tx.update(crmRecords).set({ workflowState: "error", nextActionAt: null, updatedAt: now })
-      .where(eq(crmRecords.id, record.id));
+    // A person asked for a meeting's email and is told it failed; the lead's own work goes on.
+    if (!draft.meetingFollowUp) {
+      await tx.update(crmRecords).set({ workflowState: "error", nextActionAt: null, updatedAt: now })
+        .where(eq(crmRecords.id, record.id));
+    }
     await appendCrmEvent(tx, {
       personId: record.personId, crmRecordId: record.id, pipelineId: record.pipelineId,
       eventType: "draft.failed", actorType: "ai", toData: { draftId: draft.id },
@@ -642,7 +648,8 @@ async function loadFallbackDraftContext(
     // version, so a second run, or a retry after a failure, finds nothing to do.
     if (record.workflowState !== "waiting" || record.nextActionAt?.getTime() !== scheduled.dueAt.getTime()) return null;
     const [already] = await tx.select({ id: crmDrafts.id }).from(crmDrafts)
-      .where(and(eq(crmDrafts.crmRecordId, record.id), eq(crmDrafts.expectedContextVersion, record.contextVersion))).limit(1);
+      // The email of a meeting is not the day's follow-up.
+      .where(and(eq(crmDrafts.crmRecordId, record.id), eq(crmDrafts.expectedContextVersion, record.contextVersion), isNull(crmDrafts.meetingFollowUp))).limit(1);
     if (already) return null;
   }
   // Both of these are "nothing to draft", not failures — returning null keeps
@@ -672,6 +679,7 @@ async function loadFallbackDraftContext(
     .where(and(
       eq(crmDrafts.crmRecordId, record.id),
       isNull(crmDrafts.sequenceStepRunId),
+      isNull(crmDrafts.meetingFollowUp),
       eq(crmDrafts.expectedContextVersion, record.contextVersion),
       inArray(crmDrafts.status, [...FALLBACK_DRAFT_STATUSES]),
     ))
@@ -735,6 +743,71 @@ export async function generateFallbackDraft(
   const loaded = await withCrmTransaction((tx) => loadFallbackDraftContext(tx, recordId, scheduled, writing));
   if (!loaded) return null;
   const prepared = await withDraftCalendar(await withDraftReferrals(loaded));
+  try {
+    const generated = await generateCrmDraft({ ...prepared.promptInput, revision, trace: draftTrace(prepared) }, dependencies);
+    return await finishGeneratedDraft(prepared, generated);
+  } catch (error) {
+    await failDraftGeneration(prepared.draft.id, error);
+    throw error;
+  }
+}
+
+/**
+ * The follow-up email of a meeting (meetingFollowUp.server.ts), on the
+ * conversation it was given: a new draft, or with `draftId` the same one
+ * written again. It is always reviewed by a person and never sent by itself.
+ */
+export async function writeMeetingFollowUpDraft(
+  prepare: (tx: CrmTransaction) => Promise<
+    | { recordId: string; draftId: string }
+    | { recordId: string; conversationId: string; followUp: Omit<CrmDraftMeetingFollowUp, "resumeAt"> }
+  >,
+  dependencies: { complete?: DraftCompletion } = {},
+  revision: DraftRevisionRequest | null = null,
+  writing: DraftWritingRequest = {},
+): Promise<CrmDraft> {
+  const prepared = await withCrmTransaction(async (tx): Promise<PreparedDraft> => {
+    const target = await prepare(tx);
+    const record = await lockCrmRecord(tx, target.recordId);
+    if (await isPersonDoNotContact(tx, record.personId)) throw new CrmConflictError("This Person is globally marked Do Not Contact");
+    const now = new Date();
+    let draft: CrmDraft | undefined;
+    if ("draftId" in target) {
+      await cancelOpenApprovalsInTransaction(tx, { draftId: target.draftId });
+      [draft] = await tx.update(crmDrafts).set({
+        status: "generating", error: null, revision: sql`${crmDrafts.revision} + 1`, expectedContextVersion: record.contextVersion, updatedAt: now,
+      }).where(and(draftInOrg(), eq(crmDrafts.id, target.draftId), inArray(crmDrafts.status, ["awaiting_review", "failed", "generating"]))).returning();
+      if (!draft) throw new CrmConflictError("This draft can no longer be rewritten");
+    } else {
+      const waitsFor = record.workflowState === "waiting" && record.nextActionAt && record.nextActionAt > now ? record.nextActionAt.toISOString() : null;
+      [draft] = await tx.insert(crmDrafts).values({
+        crmRecordId: record.id,
+        conversationId: target.conversationId,
+        expectedContextVersion: record.contextVersion,
+        channel: "email",
+        status: "generating",
+        meetingFollowUp: { ...target.followUp, resumeAt: waitsFor },
+      }).returning();
+    }
+    const followUp = draft?.meetingFollowUp;
+    if (!draft || !followUp) throw new Error("CRM meeting draft write did not return a row");
+    const { recap, recordingId } = followUp;
+    const subject = await loadDraftSubject(tx, record, draft.conversationId, {
+      query: [recap.mention, recap.summary, ...recap.theyNeed].filter(Boolean).join(" ").slice(0, 1_000) || MEETING_FOLLOW_UP_INSTRUCTIONS,
+      knowledgeTags: [],
+    }, [], writing);
+    return {
+      draft,
+      promptInput: {
+        channel: draft.channel,
+        sequenceStep: { id: null, name: "Follow-up email after a meeting", position: 1, stepType: "follow_up", aiInstructions: MEETING_FOLLOW_UP_INSTRUCTIONS, knowledgeTags: [] },
+        ...subject,
+        // This meeting is in the recap; earlier ones stay as context.
+        recentConversation: subject.recentConversation.filter((message) => message.id !== `recording:${recordingId}`),
+        meetingRecap: recap,
+      },
+    };
+  });
   try {
     const generated = await generateCrmDraft({ ...prepared.promptInput, revision, trace: draftTrace(prepared) }, dependencies);
     return await finishGeneratedDraft(prepared, generated);
@@ -911,6 +984,7 @@ export async function regenerateDraft(
     ? { previousDraft: { subject: draft.subject, bodyText: previousBody }, reviewerFeedback: feedback.trim() }
     : null;
   if (draft.sequenceStepRunId) return generateDraftForStep(draft.sequenceStepRunId, dependencies, revision, true, writing);
+  if (draft.meetingFollowUp) return writeMeetingFollowUpDraft(async () => ({ recordId: draft.crmRecordId, draftId: draft.id }), dependencies, revision, writing);
   // A step-less draft the AI wrote is a no-sequence fallback and can be redrafted;
   // one a human typed (createManualDraft) has no prompt to regenerate from.
   if (!draft.provider) throw new CrmConflictError("One-off manual drafts cannot be regenerated");
@@ -932,6 +1006,10 @@ export async function discardDraft(input: { draftId: string; actorRef?: string |
     await cancelOpenApprovalsInTransaction(tx, { draftId: draft.id });
     const [updated] = await tx.update(crmDrafts).set({ status: "discarded", updatedAt: new Date() })
       .where(eq(crmDrafts.id, draft.id)).returning();
+    const resumeAt = resumeAfterMeetingFollowUp(draft, new Date());
+    if (resumeAt && record.workflowState === "action_required" && record.contextVersion === draft.expectedContextVersion) {
+      await tx.update(crmRecords).set({ workflowState: "waiting", nextActionAt: resumeAt, updatedAt: new Date() }).where(eq(crmRecords.id, record.id));
+    }
     await appendCrmEvent(tx, {
       personId: record.personId, crmRecordId: record.id, pipelineId: record.pipelineId,
       eventType: "draft.discarded", actorType: "authenticated_operator", actorRef: input.actorRef,

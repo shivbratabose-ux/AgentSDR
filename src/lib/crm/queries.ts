@@ -83,7 +83,7 @@ function omit<T extends Record<string, unknown>, K extends keyof T>(columns: T, 
   return copy as Omit<T, K>;
 }
 const classificationListColumns = omit(getTableColumns(crmClassifications), ["request", "response"]);
-const draftListColumns = omit(getTableColumns(crmDrafts), ["request", "response", "aiBodyHtml", "editedBodyHtml"]);
+const draftListColumns = omit(getTableColumns(crmDrafts), ["request", "response", "aiBodyHtml", "editedBodyHtml", "meetingFollowUp"]);
 const messageListColumns = omit(getTableColumns(crmConversationMessages), ["raw", "bodyHtml"]);
 // `displayName` falls back to a handful of keys inside `raw` when the typed
 // name columns are empty, so keep exactly those and drop the rest.

@@ -1,6 +1,7 @@
 import type { ApprovalContent } from "./approvalRules";
 import type { CrmCloseOutcome } from "./closeReasons";
 import type { CrmDraftMeetingAction } from "./calendar";
+import type { MeetingRecap } from "@/lib/meetings/followUpEmail";
 import type { MeetingAnswer } from "./meetingAnswerRules";
 import type { CrmChannel } from "./channels";
 import type { AiInstructionBlock } from "./ai/instructions";
@@ -1027,6 +1028,17 @@ export type CrmDraftStatus =
   | "failed"
   | "delivery_uncertain";
 
+/** A draft that follows up a meeting (meetingFollowUp.server.ts). */
+export type CrmDraftMeetingFollowUp = {
+  /** The Meetings entry it was asked for: "ev:…", "mt:…" or "rec:…". */
+  entryId: string;
+  recordingId: string | null;
+  /** What the AI is told about the meeting; a rewrite reads the same. */
+  recap: MeetingRecap;
+  /** The time the lead was waiting for (a "Follow up later", a next step); put back once the draft is sent or discarded. */
+  resumeAt: string | null;
+};
+
 export const crmDrafts = pgTable(
   "crm_drafts",
   {
@@ -1063,6 +1075,8 @@ export const crmDrafts = pgTable(
      * API as the draft is sent, never before.
      */
     meetingAction: jsonb("meeting_action").$type<CrmDraftMeetingAction | null>(),
+    /** Set on the follow-up email of a meeting. */
+    meetingFollowUp: jsonb("meeting_follow_up").$type<CrmDraftMeetingFollowUp | null>(),
     status: text("status").notNull().default("generating").$type<CrmDraftStatus>(),
     provider: text("provider"),
     model: text("model"),

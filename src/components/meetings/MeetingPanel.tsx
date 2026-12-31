@@ -6,6 +6,8 @@ import * as Button from "@/components/alignui/button";
 import * as Modal from "@/components/alignui/modal";
 import { formatMeetingRange, MeetingOutcomeButtons } from "@/components/crm/ActionRowTools";
 import { cn } from "@/utils/cn";
+import { canFollowUp, hasMeetingContent } from "@/lib/meetings/followUpEmail";
+import { FollowUpEmail } from "./FollowUpEmail";
 import { MeetingLinks, MeetingOutcomeChip, MeetingSourceIcon } from "./MeetingBits";
 import { MeetingBriefView } from "./MeetingBriefView";
 import { MeetingNotesView } from "./MeetingNotesView";
@@ -170,6 +172,8 @@ function PanelBody({ entry, loading, error, now, busy, notice, onRetry, onAnswer
             <p className="whitespace-pre-wrap break-words text-paragraph-sm text-text-sub-600">{entry.answerNotes}</p>
           </Section>
         )}
+
+        {lead && canFollowUp(entry, now) && <FollowUpEmail key={`${entry.id}-${lead.recordId}`} entryId={entry.id} leadName={lead.name} needsMention={!loading && !hasMeetingContent(entry)} />}
 
         {(theirs.length > 0 || ours.length > 0) && (
           <div className="grid gap-5 sm:grid-cols-2">

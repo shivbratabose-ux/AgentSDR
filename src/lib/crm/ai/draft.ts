@@ -10,6 +10,7 @@ import { resolveTemplates } from "@/lib/prompts/templates.server";
 import { crmChannelLabel } from "../channels";
 import type { DraftCalendar, DraftMeetingOutput } from "../calendar";
 import type { DraftReferral } from "../draftReferrals";
+import type { MeetingRecap } from "@/lib/meetings/followUpEmail";
 import type { CrmChannel } from "../schema";
 import { hasHiddenMark, learnedVariables } from "@/lib/writing/learning";
 import { writingStyleVariables, type WritingStyle } from "@/lib/writing/style";
@@ -154,6 +155,8 @@ export type DraftPromptInput = {
    * person who referred us: it thanks them and asks for what is missing.
    */
   referrals?: readonly DraftReferral[] | null;
+  /** The meeting this message follows up, when a person asked for that (src/lib/meetings/followUpEmail.ts). */
+  meetingRecap?: MeetingRecap | null;
 };
 
 /** What the caller adds to the draft's Langfuse trace (record ids; never secrets). */
@@ -493,6 +496,7 @@ export function buildDraftPrompt(input: DraftPromptInput, templates: DraftTempla
   if (input.meeting) snapshot.meeting = { ...input.meeting };
   if (input.calendar) snapshot.calendar = input.calendar;
   if (input.referrals?.length) snapshot.referrals = input.referrals.map((referral) => ({ ...referral }));
+  if (input.meetingRecap) snapshot.meetingRecap = input.meetingRecap;
   if (input.switchedChannel && input.switchedChannel.from !== input.switchedChannel.to) {
     if (input.switchedChannel.to !== input.channel) throw new Error("CRM draft switchedChannel.to must be the draft's channel");
     snapshot.switchedChannel = { from: input.switchedChannel.from, to: input.switchedChannel.to };

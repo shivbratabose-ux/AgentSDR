@@ -32,6 +32,7 @@ import type { EmailAddress } from "@/lib/email/recipients";
 import type { CrmSender } from "./approvalRules";
 import { assertTemplateFieldsFilled, authorizeSendInTransaction, precheckSend } from "./approvals.server";
 import { draftBody, draftRecipients } from "./draftEnvelope";
+import { resumeAfterMeetingFollowUp } from "./meetingFollowUpRules";
 import {
   CrmConflictError,
   CrmNotFoundError,
@@ -327,7 +328,9 @@ async function prepareSend(tx: CrmTransaction, input: {
   const [person] = await tx.select({ email: people.email, phone: people.phone }).from(people)
     .where(and(inOrg(people), eq(people.id, record.personId))).limit(1);
   if (!person) throw new CrmNotFoundError("Person", record.personId);
-  if (switchedToEmail && person.email) {
+  // So was the address of a meeting's follow-up email (meetingFollowUp.server.ts),
+  // which may be the first email this person ever gets from us.
+  if ((switchedToEmail || draft.meetingFollowUp) && person.email) {
     if (await isSuppressed(person.email)) throw new CrmConflictError(`${person.email} is on the suppression list`);
     if (await isEmailDoNotContact(tx, person.email)) throw new CrmConflictError(`${person.email} is marked Do Not Contact`);
   }
@@ -672,6 +675,14 @@ async function finishSuccessfulSend(
         ne(crmDrafts.id, draft.id),
         inArray(crmDrafts.status, ["generating", "awaiting_review", "failed"]),
       ));
+    }
+    // The lead was waiting for a day when its meeting's email was asked for.
+    if (workflowState === "idle" && !nextActionAt && record.contextVersion === draft.expectedContextVersion) {
+      const resumeAt = resumeAfterMeetingFollowUp(draft, now);
+      if (resumeAt) {
+        nextActionAt = resumeAt;
+        workflowState = "waiting";
+      }
     }
     // The reply named when to follow up ("let me get back to you mid next
     // week"): nothing comes before that day. With nothing scheduled the

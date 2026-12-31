@@ -7,6 +7,7 @@
  */
 import type { MeetingAnswer, MeetingAnswerContext } from "@/lib/crm/meetingAnswerRules";
 import type { MeetingAnswerResult } from "@/lib/crm/meetingAnswer";
+import type { FollowUpEmailRequest, FollowUpEmailResult } from "@/lib/meetings/followUpEmail";
 import type { MeetingLinkRequest, MeetingNotesApplyRequest } from "@/lib/meetings/types";
 import {
   buildLogQuery,
@@ -47,6 +48,9 @@ export function fetchLogPage(tab: MeetingLogTab, filters: MeetingLogFilters, now
 }
 
 export const fetchLogEntry = (id: string, signal?: AbortSignal) => entryRequest(logPath(id), { signal });
+
+/** The path is logPath(id, "/follow-up-email"). */
+export const postFollowUpEmail = (path: string, body: FollowUpEmailRequest) => request(path, post(body)) as Promise<FollowUpEmailResult>;
 
 export type LinkBody = MeetingLinkRequest;
 export const linkLogEntry = (id: string, body: LinkBody) => entryRequest(logPath(id, "/link"), post(body));
